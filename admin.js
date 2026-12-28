@@ -50,6 +50,7 @@ let allPoints = [];
 let statusOverrides = {};
 let unsavedChanges = 0;
 let auditEntries = [];
+let researchersList = [];
 let backupInfo = { last_backup_at: "", last_backup_file: "", daily_trigger_active: false };
 
 let adminMap = null;
@@ -230,8 +231,10 @@ async function loadAllData() {
 
       allPoints = (payload.data || []).map((pt, idx) => normalizePoint(pt, inferCommunityId(pt.comunidade), idx));
       auditEntries = payload.audit_log || [];
+      researchersList = payload.pesquisadores || [];
       backupInfo = payload.backup_info || backupInfo;
       renderBackupStatus();
+      renderResearchersAdminList();
       document
         .getElementById("cloud-empty-banner")
         ?.classList.toggle("hidden", allPoints.length > 0);
@@ -635,6 +638,7 @@ function renderKpisAndAnalytics() {
   // Ranking de Validação Comunitária & Priorização (BI)
   renderPriorityRanking(pts);
   renderBackupStatus();
+  renderResearchersAdminList();
 
   // AuditLog
   const auditUl = document.getElementById("audit-log-list");
@@ -1349,4 +1353,66 @@ async function activateDailyBackupTrigger() {
   } catch (err) {
     showToast("Para ativar o agendamento diário, publique a nova versão do Code.gs no Apps Script.", 6000);
   }
+}
+
+function renderResearchersAdminList() {
+  const ul = document.getElementById("researchers-list");
+  if (!ul) return;
+  if (sessionMode !== "cloud") {
+    ul.innerHTML = "<li>Disponível no modo Google Sheets (Nuvem).</li>";
+    return;
+  }
+  if (!researchersList.length) {
+    ul.innerHTML = "<li>Nenhum pesquisador cadastrado ainda. Use a aba 'Cadastrar Pesquisador' no app (com ADMIN_TOKEN).</li>";
+    return;
+  }
+
+  ul.innerHTML = researchersList
+    .map((r) => {
+      const isAtivo = String(r.ativo || "").toUpperCase() === "SIM";
+      const valText = r.validade ? ` • Val: ${r.validade}` : "";
+      return `
+        <li class="priority-item">
+          <div style="min-width:0;">
+            <strong>${escapeHtml(r.nome || r.login)}</strong>
+            <span style="display:block;font-size:0.71rem;color:#94a3b8;">@${escapeHtml(r.login)} • ${escapeHtml(r.cargo || "")}${escapeHtml(valText)}</span>
+          </div>
+          <button
+            type="button"
+            class="btn btn-sm ${isAtivo ? "btn-ghost" : "btn-primary"} btn-toggle-researcher"
+            data-login="${escapeHtml(r.login)}"
+            data-next="${isAtivo ? "disable" : "approve"}"
+          >
+            ${isAtivo ? "Desativar" : "Ativar"}
+          </button>
+        </li>
+      `;
+    })
+    .join("");
+
+  ul.querySelectorAll(".btn-toggle-researcher").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const login = btn.dataset.login;
+      const subaction = btn.dataset.next;
+      try {
+        const res = await fetch(cloudConfig.url, {
+          method: "POST",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify({
+            action: "admin_manage_researcher",
+            admin_token: cloudConfig.token,
+            subaction,
+            login
+          })
+        });
+        const data = await res.json();
+        if (data.status !== "ok") throw new Error(data.message || "Falha ao atualizar pesquisador.");
+        researchersList = data.pesquisadores || researchersList;
+        renderResearchersAdminList();
+        showToast(`Acesso de @${login} ${subaction === "approve" ? "ativado" : "desativado"}!`);
+      } catch (err) {
+        showToast("Erro: " + err.message, 5000);
+      }
+    });
+  });
 }
