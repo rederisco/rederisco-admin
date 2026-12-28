@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
+  <meta name="referrer" content="strict-origin-when-cross-origin" />
+  <title>RedeRisco • Dashboard Privado (Admin)</title>
+  <link rel="icon" type="image/png" href="./icon-192.png" />
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+    crossorigin=""
+  />
+  <link rel="stylesheet" href="./admin.css" />
+</head>
+<body>
+  <!-- TELA DE ACESSO RESTRITO -->
+  <div id="auth-gate" class="auth-gate">
+    <div class="auth-card">
+      <div class="auth-brand">
+        <img src="./logo-rederisco.png" alt="RedeRisco" class="auth-logo" />
+        <div>
+          <span class="admin-pill">ACESSO RESTRITO • ADMIN</span>
+          <h1>Dashboard RedeRisco</h1>
+          <p>Gestão exclusiva de Status do Ciclo, curadoria GPS e exportação técnica (GEOTEC / UFPE).</p>
+        </div>
+      </div>
+
+      <div class="auth-tabs" role="tablist">
+        <button id="tab-auth-local" type="button" class="auth-tab active" data-mode="local">
+          Modo Local (Projeto)
+        </button>
+        <button id="tab-auth-cloud" type="button" class="auth-tab" data-mode="cloud">
+          Google Sheets (Nuvem)
+        </button>
+      </div>
+
+      <!-- Painel Modo Local -->
+      <div id="auth-panel-local" class="auth-panel">
+        <p class="auth-hint">
+          Acessa diretamente os datasets das 3 comunidades neste computador (<code>127.0.0.1</code>) e permite salvar alterações de <code>ADMIN_STATUS_OVERRIDES</code> direto em <code>www/app.js</code>.
+        </p>
+        <button id="btn-enter-local" type="button" class="btn btn-primary btn-block">
+          Entrar no Dashboard Local
+        </button>
+      </div>
+
+      <!-- Painel Modo Nuvem (Apps Script com ADMIN_TOKEN) -->
+      <form id="auth-panel-cloud" class="auth-panel hidden" novalidate>
+        <div class="field-group">
+          <label for="input-script-url">URL do Web App (Google Apps Script)</label>
+          <input
+            id="input-script-url"
+            type="url"
+            placeholder="https://script.google.com/macros/s/.../exec"
+            autocomplete="off"
+            required
+          />
+        </div>
+        <div class="field-group">
+          <label for="input-admin-token">Token Administrativo (<code>ADMIN_TOKEN</code>)</label>
+          <input
+            id="input-admin-token"
+            type="password"
+            placeholder="Digite o token configurado nas Propriedades do Script"
+            autocomplete="current-password"
+            required
+          />
+        </div>
+        <div id="auth-error" class="auth-error hidden" role="alert"></div>
+        <button id="btn-enter-cloud" type="submit" class="btn btn-primary btn-block">
+          Autenticar e Conectar à Planilha
+        </button>
+      </form>
+
+      <div class="auth-footer">
+        <a id="public-app-link" href="https://rederisco.github.io/rederisco-apk/" target="_blank" rel="noopener noreferrer">Abrir aplicativo público RedeRisco ↗</a>
+      </div>
+    </div>
+  </div>
+
+  <!-- APLICAÇÃO PRINCIPAL DO DASHBOARD PRIVADO -->
+  <div id="admin-app" class="admin-app hidden">
+    <header class="topbar">
+      <div class="topbar-left">
+        <img src="./logo-rederisco.png" alt="RedeRisco" class="topbar-logo" />
+        <div>
+          <div class="topbar-title-row">
+            <h1>RedeRisco</h1>
+            <span class="admin-pill">ADMIN PRIVADO</span>
+            <span id="connection-badge" class="conn-badge conn-local">Modo Local</span>
+          </div>
+          <p class="topbar-sub">Controle de Status do Ciclo, Curadoria Geográfica e Análise</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <select id="filter-community" class="select-ctrl" aria-label="Filtrar comunidade">
+          <option value="all">Todas as comunidades (3)</option>
+          <option value="jardim-uchoa">Jardim Uchôa - Recife</option>
+          <option value="nova-descoberta">Nova Descoberta - Recife</option>
+          <option value="dois-carneiros">Dois Carneiros - Jaboatão</option>
+        </select>
+
+        <button id="btn-save-project" type="button" class="btn btn-success hidden" title="Gravar overrides de status direto em www/app.js">
+          Salvar no Projeto (<span id="unsaved-count">0</span>)
+        </button>
+
+        <button id="btn-import-seed" type="button" class="btn btn-primary hidden" title="Enviar os 292 registros locais das 3 comunidades para a aba Ocorrencias no Google Sheets">
+          Importar Base (292 pts)
+        </button>
+
+        <button id="btn-export-geojson" type="button" class="btn btn-outline" title="Download privado para QGIS">
+          Exportar GeoJSON
+        </button>
+
+        <button id="btn-export-csv" type="button" class="btn btn-outline" title="Download privado para Excel / Looker Studio">
+          Exportar CSV
+        </button>
+
+        <button id="btn-logout" type="button" class="btn btn-ghost" title="Encerrar sessão administrativa">
+          Sair
+        </button>
+      </div>
+    </header>
+
+    <main class="main-wrap">
+      <!-- Aviso amigável quando a planilha conectada ainda está vazia -->
+      <section id="cloud-empty-banner" class="coord-pick-bar hidden" style="border-radius:14px;border:1px solid rgba(230,126,34,0.45);">
+        <div>
+          <strong>Planilha conectada, mas a aba <code>Ocorrencias</code> ainda está vazia (0 linhas).</strong>
+          <span style="display:block;font-size:0.78rem;color:#fde68a;margin-top:3px;">
+            Os 292 pontos das 3 comunidades estão na base local. Clique ao lado para subir todos para o Google Sheets agora (ou baixe o CSV pronto para importar em Arquivo → Importar).
+          </span>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button id="btn-banner-import-seed" type="button" class="btn btn-sm btn-primary">Importar 292 pontos agora</button>
+          <button id="btn-banner-download-seed-csv" type="button" class="btn btn-sm btn-outline">Baixar CSV p/ Sheets</button>
+        </div>
+      </section>
+
+      <!-- KPIs Executivos -->
+      <section class="kpi-grid" aria-label="Indicadores gerais">
+        <article class="kpi-card">
+          <span class="kpi-label">Total de Registros</span>
+          <strong id="kpi-total" class="kpi-val">0</strong>
+          <span id="kpi-total-sub" class="kpi-sub">nas comunidades filtradas</span>
+        </article>
+        <article class="kpi-card">
+          <span class="kpi-label">Validados no Mapa</span>
+          <strong id="kpi-valid" class="kpi-val kpi-green">0</strong>
+          <span id="kpi-valid-sub" class="kpi-sub">com coordenada válida</span>
+        </article>
+        <article class="kpi-card">
+          <span class="kpi-label">Revisão Manual (GPS)</span>
+          <strong id="kpi-manual" class="kpi-val kpi-amber">0</strong>
+          <span class="kpi-sub">aguardando fixação no mapa</span>
+        </article>
+        <article class="kpi-card">
+          <span class="kpi-label">Ciclo em Andamento / Resolvido</span>
+          <strong id="kpi-progressed" class="kpi-val kpi-blue">0</strong>
+          <span id="kpi-progressed-sub" class="kpi-sub">Confirmados, Encaminhados ou Resolvidos</span>
+        </article>
+      </section>
+
+      <!-- Mapa Interativo + Painel Analítico -->
+      <section class="workspace-grid">
+        <div class="panel map-panel">
+          <div class="panel-header">
+            <div>
+              <h2>Mapa de Gestão e Curadoria</h2>
+              <span class="panel-hint">Pinos coloridos por Status do Ciclo</span>
+            </div>
+            <div class="map-toolbar">
+              <button id="btn-map-base" type="button" class="chip-btn">Satélite</button>
+              <button id="btn-toggle-mancha" type="button" class="chip-btn">Mancha de Ocorrência</button>
+            </div>
+          </div>
+
+          <!-- Barra de Curadoria de GPS (visível ao clicar em "Fixar GPS" ou "Mover GPS") -->
+          <div id="coord-pick-bar" class="coord-pick-bar hidden">
+            <div>
+              <strong>Curadoria GPS:</strong>
+              <span id="coord-pick-label">Arraste o pino laranja ou clique no mapa para posicionar.</span>
+              <span id="coord-pick-live" class="coord-live-pill"></span>
+            </div>
+            <div style="display:flex;gap:8px;flex-shrink:0;">
+              <button id="btn-confirm-pick" type="button" class="btn btn-sm btn-success">Salvar GPS</button>
+              <button id="btn-cancel-pick" type="button" class="btn btn-sm btn-ghost">Cancelar</button>
+            </div>
+          </div>
+
+          <div id="admin-map" class="admin-map"></div>
+
+          <div class="map-legend-inline">
+            <span><i class="dot" style="background:#64748b"></i> Registrado</span>
+            <span><i class="dot" style="background:#2563eb"></i> Confirmado</span>
+            <span><i class="dot" style="background:#d97706"></i> Encaminhado</span>
+            <span><i class="dot" style="background:#16a34a"></i> Resolvido</span>
+          </div>
+        </div>
+
+        <div class="panel analytics-panel">
+          <div class="panel-header">
+            <div>
+              <h2>Análise Privada</h2>
+              <span class="panel-hint">Distribuição consolidada (exclusivo admin)</span>
+            </div>
+          </div>
+
+          <div class="analytics-body">
+            <div class="chart-block">
+              <h3>Status do Ciclo</h3>
+              <div id="chart-status" class="bars-list"></div>
+            </div>
+
+            <div class="chart-block">
+              <h3>Registros por Comunidade</h3>
+              <div id="chart-communities" class="bars-list"></div>
+            </div>
+
+            <div class="chart-block">
+              <h3>Principais Categorias</h3>
+              <div id="chart-categories" class="bars-list"></div>
+            </div>
+
+            <div class="chart-block">
+              <h3>Últimas Alterações (AuditLog)</h3>
+              <ul id="audit-log-list" class="audit-list"></ul>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Tabela de Gestão do Status do Ciclo -->
+      <section class="panel table-panel">
+        <div class="panel-header table-header">
+          <div>
+            <h2>Gestão de Ocorrências e Status do Ciclo</h2>
+            <span id="table-count-label" class="panel-hint">0 registros exibidos</span>
+          </div>
+          <div class="table-filters">
+            <input
+              id="search-input"
+              type="search"
+              class="search-ctrl"
+              placeholder="Buscar por rua, descrição ou ID..."
+              aria-label="Buscar ocorrências"
+            />
+            <select id="filter-status" class="select-ctrl" aria-label="Filtrar por status do ciclo">
+              <option value="all">Todos os status</option>
+              <option value="Registrado">Registrado</option>
+              <option value="Confirmado">Confirmado</option>
+              <option value="Encaminhado">Encaminhado</option>
+              <option value="Resolvido">Resolvido</option>
+            </select>
+            <label class="check-ctrl">
+              <input id="filter-manual-only" type="checkbox" />
+              <span>Só Revisão Manual</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="table-scroll">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Comunidade</th>
+                <th>Local / Relato</th>
+                <th>Categoria</th>
+                <th>GPS</th>
+                <th>Status do Ciclo (Admin)</th>
+                <th>Ações</th>
+              </tr>
+            </thead>
+            <tbody id="points-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div id="admin-toast" class="admin-toast hidden" role="status" aria-live="polite"></div>
+
+  <script
+    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+    crossorigin=""
+  ></script>
+  <script src="./admin.js"></script>
+</body>
+</html>

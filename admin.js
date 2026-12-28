@@ -1,0 +1,1146 @@
+/**
+ * RedeRisco — Dashboard Privado do Administrador
+ * Acesso restrito: fora da pasta www/ (não é publicado no GitHub Pages nem no APK).
+ */
+const IS_LOCALHOST =
+  window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1";
+const LAST_URL_KEY = "rederisco_admin_last_script_url";
+
+const COMMUNITIES_META = [
+  {
+    id: "jardim-uchoa",
+    name: "Jardim Uchôa - Recife",
+    shortName: "Jardim Uchôa",
+    datasetUrl: IS_LOCALHOST ? "/data/jardim-uchoa.json" : "",
+    kmlUrl: "./data/jardim-uchoa.kml",
+    center: [-8.0993, -34.9373]
+  },
+  {
+    id: "nova-descoberta",
+    name: "Nova Descoberta - Recife",
+    shortName: "Nova Descoberta",
+    datasetUrl: IS_LOCALHOST ? "/data/nova-descoberta.json" : "",
+    kmlUrl: "./data/nova-descoberta.kml",
+    center: [-8.0055, -34.9285]
+  },
+  {
+    id: "dois-carneiros",
+    name: "Dois Carneiros - Jaboatão",
+    shortName: "Dois Carneiros",
+    datasetUrl: IS_LOCALHOST ? "/data/dois-carneiros.json" : "",
+    kmlUrl: "./data/dois-carneiros.kml",
+    center: [-8.1178, -34.9675]
+  }
+];
+
+const STATUS_META = {
+  Registrado: { color: "#64748b", label: "Registrado" },
+  Confirmado: { color: "#2563eb", label: "Confirmado" },
+  Encaminhado: { color: "#d97706", label: "Encaminhado" },
+  Resolvido: { color: "#16a34a", label: "Resolvido" }
+};
+
+const SESSION_KEY = "rederisco_admin_session";
+
+let sessionMode = "local"; // "local" | "cloud"
+let cloudConfig = { url: "", token: "" };
+let allPoints = [];
+let statusOverrides = {};
+let unsavedChanges = 0;
+let auditEntries = [];
+
+let adminMap = null;
+let satelliteLayer = null;
+let osmLayer = null;
+let usingSatellite = true;
+let markersGroup = null;
+let boundaryGroup = null;
+let manchaLayer = null;
+let showMancha = false;
+let pickingCoordForPoint = null;
+let draftCoordMarker = null;
+let draftCoordLatLng = null;
+let toastTimer = null;
+
+document.addEventListener("DOMContentLoaded", () => {
+  initAuthGate();
+  initDashboardControls();
+  tryRestoreSession();
+});
+
+// ============================================================================
+// AUTENTICAÇÃO E SESSÃO RESTRITA
+// ============================================================================
+function initAuthGate() {
+  const tabLocal = document.getElementById("tab-auth-local");
+  const tabCloud = document.getElementById("tab-auth-cloud");
+  const panelLocal = document.getElementById("auth-panel-local");
+  const panelCloud = document.getElementById("auth-panel-cloud");
+  const errEl = document.getElementById("auth-error");
+
+  const switchMode = (mode) => {
+    tabLocal.classList.toggle("active", mode === "local");
+    tabCloud.classList.toggle("active", mode === "cloud");
+    panelLocal.classList.toggle("hidden", mode !== "local");
+    panelCloud.classList.toggle("hidden", mode !== "cloud");
+    errEl.classList.add("hidden");
+  };
+
+  tabLocal.addEventListener("click", () => switchMode("local"));
+  tabCloud.addEventListener("click", () => switchMode("cloud"));
+
+  // Preenche automaticamente a última URL /exec usada neste navegador (nunca salva a senha)
+  try {
+    const savedUrl = localStorage.getItem(LAST_URL_KEY);
+    if (savedUrl) {
+      document.getElementById("input-script-url").value = savedUrl;
+    }
+  } catch (_) {}
+
+  // Na versão hospedada na nuvem (GitHub Pages), oculta o Modo Local e exige sempre login com ADMIN_TOKEN
+  if (!IS_LOCALHOST) {
+    document.querySelector(".auth-tabs")?.classList.add("hidden");
+    switchMode("cloud");
+  } else {
+    const pubLink = document.getElementById("public-app-link");
+    if (pubLink) pubLink.href = "/mobile";
+  }
+
+  document.getElementById("btn-enter-local").addEventListener("click", async () => {
+    sessionMode = "local";
+    cloudConfig = { url: "", token: "" };
+    sessionStorage.setItem(SESSION_KEY, JSON.stringify({ mode: "local" }));
+    await enterDashboard();
+  });
+
+  panelCloud.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    errEl.classList.add("hidden");
+
+    const url = document.getElementById("input-script-url").value.trim();
+    const token = document.getElementById("input-admin-token").value.trim();
+    if (!url || !token) {
+      showAuthError("Informe a URL do Apps Script e o ADMIN_TOKEN.");
+      return;
+    }
+
+    const btn = document.getElementById("btn-enter-cloud");
+    btn.disabled = true;
+    btn.textContent = "Autenticando...";
+
+    try {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify({ action: "admin_auth", admin_token: token })
+      });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const data = await res.json();
+      if (data.status !== "ok" || !data.authenticated) {
+        throw new Error(data.message || "Credencial administrativa inválida.");
+      }
+
+      sessionMode = "cloud";
+      cloudConfig = { url, token };
+      try { localStorage.setItem(LAST_URL_KEY, url); } catch (_) {}
+      sessionStorage.setItem(SESSION_KEY, JSON.stringify({ mode: "cloud", url, token }));
+      await enterDashboard();
+    } catch (err) {
+      showAuthError(err.message || "Falha ao autenticar no Apps Script.");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Autenticar e Conectar à Planilha";
+    }
+  });
+}
+
+function showAuthError(msg) {
+  const el = document.getElementById("auth-error");
+  el.textContent = msg;
+  el.classList.remove("hidden");
+}
+
+function tryRestoreSession() {
+  try {
+    const raw = sessionStorage.getItem(SESSION_KEY);
+    if (!raw) return;
+    const saved = JSON.parse(raw);
+    if (saved.mode === "local") {
+      sessionMode = "local";
+      enterDashboard();
+    } else if (saved.mode === "cloud" && saved.url && saved.token) {
+      sessionMode = "cloud";
+      cloudConfig = { url: saved.url, token: saved.token };
+      enterDashboard();
+    }
+  } catch (_) {}
+}
+
+async function enterDashboard() {
+  document.getElementById("auth-gate").classList.add("hidden");
+  document.getElementById("admin-app").classList.remove("hidden");
+
+  const badge = document.getElementById("connection-badge");
+  const importBtn = document.getElementById("btn-import-seed");
+  if (sessionMode === "cloud") {
+    badge.textContent = "Google Sheets Conectado";
+    badge.className = "conn-badge conn-cloud";
+    importBtn?.classList.toggle("hidden", !IS_LOCALHOST);
+  } else {
+    badge.textContent = "Modo Local (Projeto)";
+    badge.className = "conn-badge conn-local";
+    importBtn?.classList.add("hidden");
+    document.getElementById("cloud-empty-banner")?.classList.add("hidden");
+  }
+
+  initAdminMap();
+  await loadAllData();
+  renderAll();
+}
+
+// ============================================================================
+// CARREGAMENTO DE DADOS (LOCAL OU GOOGLE SHEETS)
+// ============================================================================
+async function loadAllData() {
+  allPoints = [];
+  auditEntries = [];
+
+  if (sessionMode === "cloud") {
+    try {
+      const res = await fetch(cloudConfig.url, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify({ action: "admin_list", admin_token: cloudConfig.token })
+      });
+      const payload = await res.json();
+      if (payload.status !== "ok") throw new Error(payload.message || "Erro ao carregar planilha.");
+
+      allPoints = (payload.data || []).map((pt, idx) => normalizePoint(pt, inferCommunityId(pt.comunidade), idx));
+      auditEntries = payload.audit_log || [];
+      document
+        .getElementById("cloud-empty-banner")
+        ?.classList.toggle("hidden", allPoints.length > 0);
+      showToast(`${allPoints.length} registros carregados do Google Sheets.`);
+      return;
+    } catch (err) {
+      showToast("Erro ao ler planilha: " + err.message);
+      return;
+    }
+  }
+
+  // Modo Local: lê ADMIN_STATUS_OVERRIDES atuais de www/app.js + os 3 JSONs
+  try {
+    const ovRes = await fetch("/admin-api/overrides");
+    if (ovRes.ok) {
+      const ovJson = await ovRes.json();
+      statusOverrides = ovJson.overrides || {};
+    }
+  } catch (_) {}
+
+  const responses = await Promise.all(
+    COMMUNITIES_META.map(async (c) => {
+      try {
+        const res = await fetch(c.datasetUrl);
+        if (!res.ok) return [];
+        const data = await res.json();
+        const list = Array.isArray(data) ? data : data.data || [];
+        return list.map((pt, idx) => normalizePoint(pt, c.id, idx));
+      } catch (_) {
+        return [];
+      }
+    })
+  );
+
+  allPoints = responses.flat();
+  updateUnsavedButton();
+}
+
+function inferCommunityId(name) {
+  const s = String(name || "").toLowerCase();
+  if (s.includes("jardim") || s.includes("uchoa") || s.includes("uchôa")) return "jardim-uchoa";
+  if (s.includes("dois") || s.includes("carneiros") || s.includes("jaboatao") || s.includes("jaboatão")) {
+    return "dois-carneiros";
+  }
+  return "nova-descoberta";
+}
+
+function normalizePoint(pt, communityId, idx) {
+  const comm = COMMUNITIES_META.find((c) => c.id === communityId) || COMMUNITIES_META[0];
+  const lat = parseFloat(pt.latitude);
+  const lng = parseFloat(pt.longitude);
+  const id = String(pt.id || `${communityId}-${idx + 1}`);
+  const status = statusOverrides[id] || pt.status_ciclo || "Registrado";
+
+  return Object.assign({}, pt, {
+    _id: id,
+    _communityId: comm.id,
+    _communityName: comm.shortName,
+    _lat: Number.isFinite(lat) ? lat : null,
+    _lng: Number.isFinite(lng) ? lng : null,
+    _status: STATUS_META[status] ? status : "Registrado",
+    _category: pt.tipo_observacao || pt.tipo_apontamento || pt.categoria || pt.altura_agua || "Registro"
+  });
+}
+
+// ============================================================================
+// MAPA INTERATIVO ADMINISTRATIVO + CURADORIA GPS + MANCHA
+// ============================================================================
+function initAdminMap() {
+  if (adminMap) {
+    setTimeout(() => adminMap.invalidateSize(), 100);
+    return;
+  }
+
+  adminMap = L.map("admin-map", {
+    center: [-8.075, -34.948],
+    zoom: 12,
+    zoomControl: true
+  });
+
+  const esriSat = L.tileLayer(
+    "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+    { maxZoom: 19, attribution: "Esri" }
+  );
+  const esriRoads = L.tileLayer(
+    "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}",
+    { maxZoom: 19, opacity: 0.95 }
+  );
+  const esriRef = L.tileLayer(
+    "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}",
+    { maxZoom: 19, opacity: 0.9 }
+  );
+  satelliteLayer = L.layerGroup([esriSat, esriRoads, esriRef]).addTo(adminMap);
+
+  // Mapa de ruas Esri World Street Map (gratuito, sem API key, sem bloqueio de Referer e com nomes de ruas)
+  osmLayer = L.tileLayer(
+    "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
+    {
+      maxZoom: 19,
+      attribution: "Tiles © Esri"
+    }
+  );
+
+  boundaryGroup = L.layerGroup().addTo(adminMap);
+  markersGroup = L.layerGroup().addTo(adminMap);
+
+  loadAllKmlBoundaries();
+
+  adminMap.on("click", (e) => {
+    if (!pickingCoordForPoint) return;
+    moveDraftCoordPin(e.latlng.lat, e.latlng.lng);
+  });
+}
+
+async function loadAllKmlBoundaries() {
+  for (const c of COMMUNITIES_META) {
+    try {
+      const res = await fetch(c.kmlUrl);
+      if (!res.ok) continue;
+      const text = await res.text();
+      const xml = new DOMParser().parseFromString(text, "text/xml");
+      const coordsNodes = xml.getElementsByTagName("coordinates");
+      for (let i = 0; i < coordsNodes.length; i++) {
+        const ring = coordsNodes[i].textContent
+          .trim()
+          .split(/\s+/)
+          .map((pair) => {
+            const [lng, lat] = pair.split(",").map(Number);
+            return Number.isFinite(lat) && Number.isFinite(lng) ? [lat, lng] : null;
+          })
+          .filter(Boolean);
+        if (ring.length >= 3) {
+          L.polygon(ring, {
+            color: "#ef4444",
+            weight: 2.5,
+            fill: false,
+            interactive: false
+          }).addTo(boundaryGroup);
+        }
+      }
+    } catch (_) {}
+  }
+}
+
+function createAdminManchaLayer(coords) {
+  const LayerClass = L.Layer.extend({
+    initialize: function (pts) { this._pts = pts || []; },
+    onAdd: function (m) {
+      this._map = m;
+      const c = L.DomUtil.create("canvas", "leaflet-layer mancha-canvas-layer");
+      c.style.position = "absolute";
+      c.style.top = "0";
+      c.style.left = "0";
+      this._canvas = c;
+      m.getPanes().overlayPane.appendChild(c);
+      m.on("moveend zoomend resize", this._redraw, this);
+      this._redraw();
+    },
+    onRemove: function (m) {
+      m.off("moveend zoomend resize", this._redraw, this);
+      if (this._canvas?.parentNode) this._canvas.parentNode.removeChild(this._canvas);
+    },
+    _redraw: function () {
+      if (!this._map || !this._canvas) return;
+      const size = this._map.getSize();
+      L.DomUtil.setPosition(this._canvas, this._map.containerPointToLayerPoint([0, 0]));
+      this._canvas.width = size.x;
+      this._canvas.height = size.y;
+      const ctx = this._canvas.getContext("2d");
+      ctx.clearRect(0, 0, size.x, size.y);
+      if (!this._pts.length) return;
+
+      const r = Math.max(22, Math.min(48, 16 + (this._map.getZoom() - 11) * 6));
+      const tmp = document.createElement("canvas");
+      tmp.width = size.x;
+      tmp.height = size.y;
+      const tctx = tmp.getContext("2d");
+
+      this._pts.forEach((ll) => {
+        const p = this._map.latLngToContainerPoint(ll);
+        const g = tctx.createRadialGradient(p.x, p.y, 2, p.x, p.y, r);
+        g.addColorStop(0, "rgba(0,0,0,0.4)");
+        g.addColorStop(1, "rgba(0,0,0,0)");
+        tctx.fillStyle = g;
+        tctx.beginPath();
+        tctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+        tctx.fill();
+      });
+
+      const img = tctx.getImageData(0, 0, size.x, size.y);
+      const d = img.data;
+      for (let i = 0; i < d.length; i += 4) {
+        const a = d[i + 3];
+        if (a < 10) { d[i + 3] = 0; continue; }
+        const t = Math.min(1, a / 190);
+        d[i] = t < 0.5 ? Math.round(34 + 422 * t) : 235;
+        d[i + 1] = t < 0.5 ? 197 : Math.round(197 - 318 * (t - 0.5));
+        d[i + 2] = 40;
+        d[i + 3] = Math.min(200, Math.round(50 + t * 150));
+      }
+      ctx.putImageData(img, 0, 0);
+    }
+  });
+  return new LayerClass(coords);
+}
+
+// ============================================================================
+// CONTROLES, FILTROS E RENDERIZAÇÃO
+// ============================================================================
+function initDashboardControls() {
+  document.getElementById("filter-community").addEventListener("change", () => {
+    renderAll();
+    const sel = document.getElementById("filter-community").value;
+    if (sel !== "all" && adminMap) {
+      const comm = COMMUNITIES_META.find((c) => c.id === sel);
+      if (comm) adminMap.flyTo(comm.center, 15, { duration: 0.5 });
+    } else if (adminMap) {
+      adminMap.flyTo([-8.075, -34.948], 12, { duration: 0.5 });
+    }
+  });
+
+  document.getElementById("filter-status").addEventListener("change", renderTableAndMap);
+  document.getElementById("filter-manual-only").addEventListener("change", renderTableAndMap);
+  document.getElementById("search-input").addEventListener("input", renderTableAndMap);
+
+  document.getElementById("btn-map-base").addEventListener("click", (e) => {
+    if (!adminMap) return;
+    usingSatellite = !usingSatellite;
+    if (usingSatellite) {
+      adminMap.removeLayer(osmLayer);
+      satelliteLayer.addTo(adminMap);
+      e.target.textContent = "Satélite";
+    } else {
+      adminMap.removeLayer(satelliteLayer);
+      osmLayer.addTo(adminMap);
+      e.target.textContent = "Mapa";
+    }
+  });
+
+  document.getElementById("btn-toggle-mancha").addEventListener("click", (e) => {
+    showMancha = !showMancha;
+    e.target.classList.toggle("active", showMancha);
+    renderMapPoints(getFilteredPoints());
+  });
+
+  document.getElementById("btn-confirm-pick")?.addEventListener("click", async () => {
+    if (!pickingCoordForPoint || !draftCoordLatLng) return;
+    const pt = pickingCoordForPoint;
+    const lat = Number(draftCoordLatLng.lat.toFixed(6));
+    const lng = Number(draftCoordLatLng.lng.toFixed(6));
+    stopCoordPicking();
+    await applyCoordFix(pt, lat, lng);
+  });
+  document.getElementById("btn-cancel-pick").addEventListener("click", stopCoordPicking);
+  document.getElementById("btn-save-project").addEventListener("click", saveLocalOverridesToProject);
+  document.getElementById("btn-import-seed")?.addEventListener("click", importLocalSeedToCloud);
+  document.getElementById("btn-banner-import-seed")?.addEventListener("click", importLocalSeedToCloud);
+  document.getElementById("btn-banner-download-seed-csv")?.addEventListener("click", downloadSeedCsvForSheets);
+  document.getElementById("btn-export-geojson").addEventListener("click", exportPrivateGeoJSON);
+  document.getElementById("btn-export-csv").addEventListener("click", exportPrivateCSV);
+
+  document.getElementById("btn-logout").addEventListener("click", () => {
+    sessionStorage.removeItem(SESSION_KEY);
+    document.getElementById("admin-app").classList.add("hidden");
+    document.getElementById("auth-gate").classList.remove("hidden");
+  });
+}
+
+function getCommunityScopedPoints() {
+  const commFilter = document.getElementById("filter-community").value;
+  if (commFilter === "all") return allPoints;
+  return allPoints.filter((p) => p._communityId === commFilter);
+}
+
+function getFilteredPoints() {
+  const base = getCommunityScopedPoints();
+  const statusFilter = document.getElementById("filter-status").value;
+  const manualOnly = document.getElementById("filter-manual-only").checked;
+  const q = document.getElementById("search-input").value.trim().toLowerCase();
+
+  return base.filter((p) => {
+    if (statusFilter !== "all" && p._status !== statusFilter) return false;
+    if (manualOnly && p._lat !== null && p._lng !== null) return false;
+    if (q) {
+      const hay = `${p._id} ${p.endereco || ""} ${p.descricao || ""} ${p._category || ""}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+}
+
+function renderAll() {
+  renderKpisAndAnalytics();
+  renderTableAndMap();
+}
+
+function renderKpisAndAnalytics() {
+  const pts = getCommunityScopedPoints();
+  const total = pts.length;
+  const valid = pts.filter((p) => p._lat !== null && p._lng !== null).length;
+  const manual = total - valid;
+  const progressed = pts.filter((p) => p._status !== "Registrado").length;
+
+  document.getElementById("kpi-total").textContent = total;
+  document.getElementById("kpi-valid").textContent = valid;
+  document.getElementById("kpi-manual").textContent = manual;
+  document.getElementById("kpi-progressed").textContent = progressed;
+  document.getElementById("kpi-valid-sub").textContent =
+    total > 0 ? `${Math.round((valid / total) * 100)}% georreferenciados` : "sem registros";
+
+  // Barras: Status do Ciclo
+  const statusCounts = { Registrado: 0, Confirmado: 0, Encaminhado: 0, Resolvido: 0 };
+  pts.forEach((p) => {
+    statusCounts[p._status] = (statusCounts[p._status] || 0) + 1;
+  });
+  renderBars(
+    "chart-status",
+    Object.keys(statusCounts).map((k) => ({
+      label: k,
+      count: statusCounts[k],
+      total,
+      color: STATUS_META[k].color
+    }))
+  );
+
+  // Barras: Comunidades
+  renderBars(
+    "chart-communities",
+    COMMUNITIES_META.map((c) => {
+      const count = allPoints.filter((p) => p._communityId === c.id).length;
+      return { label: c.shortName, count, total: allPoints.length || 1, color: "#e67e22" };
+    })
+  );
+
+  // Barras: Top Categorias
+  const catMap = {};
+  pts.forEach((p) => {
+    const k = String(p._category || "Outro").trim();
+    catMap[k] = (catMap[k] || 0) + 1;
+  });
+  const topCats = Object.entries(catMap)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 5)
+    .map(([label, count]) => ({ label, count, total, color: "#3b82f6" }));
+  renderBars("chart-categories", topCats);
+
+  // AuditLog
+  const auditUl = document.getElementById("audit-log-list");
+  if (!auditEntries.length) {
+    auditUl.innerHTML = "<li>Nenhuma alteração registrada nesta sessão.</li>";
+  } else {
+    auditUl.innerHTML = auditEntries
+      .slice(0, 12)
+      .map(
+        (a) =>
+          `<li><strong>${escapeHtml(a.Acao || a.acao)}</strong> (${escapeHtml(a.Ponto_ID || a.ponto_id)}): ${escapeHtml(
+            a.Valor_Anterior || a.anterior || ""
+          )} → <strong>${escapeHtml(a.Valor_Novo || a.novo || "")}</strong></li>`
+      )
+      .join("");
+  }
+}
+
+function renderBars(containerId, rows) {
+  const el = document.getElementById(containerId);
+  if (!el) return;
+  el.innerHTML = rows
+    .map((r) => {
+      const pct = r.total > 0 ? Math.round((r.count / r.total) * 100) : 0;
+      const w = r.count > 0 ? Math.max(4, pct) : 0;
+      return `
+        <div class="bar-row">
+          <div class="bar-meta">
+            <span>${escapeHtml(r.label)}</span>
+            <strong>${r.count} (${pct}%)</strong>
+          </div>
+          <div class="bar-track">
+            <div class="bar-fill" style="width:${w}%;background:${r.color}"></div>
+          </div>
+        </div>
+      `;
+    })
+    .join("");
+}
+
+function renderTableAndMap() {
+  const filtered = getFilteredPoints();
+  document.getElementById("table-count-label").textContent = `${filtered.length} registro(s) exibido(s)`;
+  renderMapPoints(filtered);
+
+  const tbody = document.getElementById("points-tbody");
+  tbody.innerHTML = filtered
+    .slice(0, 250)
+    .map((p) => {
+      const hasGps = p._lat !== null && p._lng !== null;
+      const addr = p.endereco || p.apontamento || "Sem endereço informado";
+      const desc = p.descricao || p.problema_principal || p.demanda_urgente || "";
+      const options = Object.keys(STATUS_META)
+        .map(
+          (st) =>
+            `<option value="${st}"${p._status === st ? " selected" : ""}>${st}</option>`
+        )
+        .join("");
+
+      return `
+        <tr>
+          <td class="cell-id">${escapeHtml(p._id)}</td>
+          <td>${escapeHtml(p._communityName)}</td>
+          <td>
+            <div class="cell-title">${escapeHtml(addr)}</div>
+            <div class="cell-desc" title="${escapeHtml(desc)}">${escapeHtml(desc)}</div>
+          </td>
+          <td>${escapeHtml(p._category)}</td>
+          <td>
+            <span class="geo-tag ${hasGps ? "geo-ok" : "geo-manual"}">
+              ${hasGps ? "Validado" : "Revisão Manual"}
+            </span>
+          </td>
+          <td>
+            <select class="status-select" data-id="${escapeHtml(p._id)}" data-status="${escapeHtml(p._status)}">
+              ${options}
+            </select>
+          </td>
+          <td>
+            <div class="action-btns">
+              ${
+                hasGps
+                  ? `<button type="button" class="btn btn-sm btn-outline btn-focus-pt" data-id="${escapeHtml(p._id)}">Mapa</button>` +
+                    `<button type="button" class="btn btn-sm btn-ghost btn-pick-gps" data-id="${escapeHtml(p._id)}" title="Reposicionar pino no mapa">Mover</button>`
+                  : `<button type="button" class="btn btn-sm btn-primary btn-pick-gps" data-id="${escapeHtml(p._id)}">Fixar GPS</button>`
+              }
+            </div>
+          </td>
+        </tr>
+      `;
+    })
+    .join("");
+
+  tbody.querySelectorAll(".status-select").forEach((sel) => {
+    sel.addEventListener("change", (e) => {
+      const id = e.target.dataset.id;
+      const newStatus = e.target.value;
+      e.target.dataset.status = newStatus;
+      handleStatusChange(id, newStatus);
+    });
+  });
+
+  tbody.querySelectorAll(".btn-focus-pt").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const pt = allPoints.find((x) => x._id === btn.dataset.id);
+      if (pt && pt._lat !== null && adminMap) {
+        document.querySelector(".map-panel")?.scrollIntoView({ behavior: "smooth", block: "start" });
+        adminMap.flyTo([pt._lat, pt._lng], 17, { duration: 0.5 });
+      }
+    });
+  });
+
+  tbody.querySelectorAll(".btn-pick-gps").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const pt = allPoints.find((x) => x._id === btn.dataset.id);
+      if (pt) startCoordPicking(pt);
+    });
+  });
+}
+
+function renderMapPoints(points) {
+  if (!adminMap || !markersGroup) return;
+  markersGroup.clearLayers();
+  if (manchaLayer && adminMap.hasLayer(manchaLayer)) {
+    adminMap.removeLayer(manchaLayer);
+    manchaLayer = null;
+  }
+
+  const heatCoords = [];
+  points.forEach((p) => {
+    if (p._lat === null || p._lng === null) return;
+    heatCoords.push([p._lat, p._lng]);
+    const color = STATUS_META[p._status]?.color || "#64748b";
+    L.circleMarker([p._lat, p._lng], {
+      radius: showMancha ? 4.5 : 7,
+      fillColor: color,
+      color: "#ffffff",
+      weight: 2,
+      fillOpacity: 0.92
+    })
+      .bindPopup(
+        `<strong>${escapeHtml(p.endereco || p._id)}</strong><br/>` +
+          `Comunidade: ${escapeHtml(p._communityName)}<br/>` +
+          `Status: <strong>${escapeHtml(p._status)}</strong><br/>` +
+          `${escapeHtml(p.descricao || "")}`
+      )
+      .addTo(markersGroup);
+  });
+
+  if (showMancha && heatCoords.length) {
+    manchaLayer = createAdminManchaLayer(heatCoords).addTo(adminMap);
+  }
+}
+
+// ============================================================================
+// ALTERAÇÃO DE STATUS DO CICLO E CURADORIA GPS (EXCLUSIVO ADMIN)
+// ============================================================================
+async function handleStatusChange(pointId, newStatus) {
+  const pt = allPoints.find((x) => x._id === pointId);
+  if (!pt) return;
+  const oldStatus = pt._status;
+  pt._status = newStatus;
+  pt.status_ciclo = newStatus;
+
+  auditEntries.unshift({
+    Acao: "STATUS_CICLO",
+    Ponto_ID: pointId,
+    Valor_Anterior: oldStatus,
+    Valor_Novo: newStatus
+  });
+
+  if (sessionMode === "cloud") {
+    try {
+      const res = await fetch(cloudConfig.url, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify({
+          action: "admin_update_status",
+          admin_token: cloudConfig.token,
+          ponto_id: pointId,
+          status_ciclo: newStatus
+        })
+      });
+      const data = await res.json();
+      if (data.status !== "ok") throw new Error(data.message || "Falha ao gravar na planilha.");
+      showToast(`Status de ${pointId} atualizado para "${newStatus}" no Google Sheets.`);
+    } catch (err) {
+      pt._status = oldStatus;
+      showToast("Erro: " + err.message);
+    }
+  } else {
+    if (newStatus === "Registrado") {
+      delete statusOverrides[pointId];
+    } else {
+      statusOverrides[pointId] = newStatus;
+    }
+    unsavedChanges += 1;
+    updateUnsavedButton();
+    showToast(`Status alterado para "${newStatus}". Clique em "Salvar no Projeto" para aplicar no app.`);
+  }
+
+  renderKpisAndAnalytics();
+  renderMapPoints(getFilteredPoints());
+}
+
+function updateUnsavedButton() {
+  const btn = document.getElementById("btn-save-project");
+  const countEl = document.getElementById("unsaved-count");
+  if (!btn || !countEl) return;
+  countEl.textContent = unsavedChanges;
+  btn.classList.toggle("hidden", sessionMode !== "local" || unsavedChanges === 0);
+}
+
+async function saveLocalOverridesToProject() {
+  try {
+    const res = await fetch("/admin-api/save-overrides", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ overrides: statusOverrides })
+    });
+    const data = await res.json();
+    if (!res.ok || data.status !== "ok") throw new Error(data.message || "Erro ao salvar.");
+    unsavedChanges = 0;
+    updateUnsavedButton();
+    showToast("ADMIN_STATUS_OVERRIDES salvo direto em www/app.js com sucesso!");
+  } catch (err) {
+    showToast("Falha ao salvar: " + err.message);
+  }
+}
+
+function getAdminDraftPinIcon() {
+  return L.divIcon({
+    className: "admin-draft-pin",
+    html:
+      '<svg viewBox="0 0 28 38" width="38" height="50" xmlns="http://www.w3.org/2000/svg">' +
+      '<path d="M14 2C7.4 2 2 7.4 2 14c0 8.8 10.8 20.6 11.7 21.6a0.5 0.5 0 0 0 0.6 0C15.2 34.6 26 22.8 26 14 26 7.4 20.6 2 14 2z" fill="#e67e22" stroke="#ffffff" stroke-width="2.4"/>' +
+      '<circle cx="14" cy="13.5" r="4.5" fill="#ffffff"/>' +
+      "</svg>",
+    iconSize: [38, 50],
+    iconAnchor: [19, 48]
+  });
+}
+
+function moveDraftCoordPin(lat, lng) {
+  draftCoordLatLng = { lat: Number(lat), lng: Number(lng) };
+  const liveEl = document.getElementById("coord-pick-live");
+  if (liveEl) {
+    liveEl.textContent = `${draftCoordLatLng.lat.toFixed(5)}, ${draftCoordLatLng.lng.toFixed(5)}`;
+  }
+
+  if (!adminMap) return;
+  if (draftCoordMarker) {
+    draftCoordMarker.setLatLng([draftCoordLatLng.lat, draftCoordLatLng.lng]);
+  } else {
+    draftCoordMarker = L.marker([draftCoordLatLng.lat, draftCoordLatLng.lng], {
+      icon: getAdminDraftPinIcon(),
+      draggable: true,
+      zIndexOffset: 1500
+    }).addTo(adminMap);
+
+    draftCoordMarker.on("drag", (ev) => {
+      const pos = ev.target.getLatLng();
+      draftCoordLatLng = { lat: pos.lat, lng: pos.lng };
+      if (liveEl) {
+        liveEl.textContent = `${pos.lat.toFixed(5)}, ${pos.lng.toFixed(5)}`;
+      }
+    });
+    draftCoordMarker.on("dragend", (ev) => {
+      const pos = ev.target.getLatLng();
+      draftCoordLatLng = { lat: pos.lat, lng: pos.lng };
+      if (liveEl) {
+        liveEl.textContent = `${pos.lat.toFixed(5)}, ${pos.lng.toFixed(5)}`;
+      }
+    });
+  }
+}
+
+function startCoordPicking(pt) {
+  pickingCoordForPoint = pt;
+  const bar = document.getElementById("coord-pick-bar");
+  bar.classList.remove("hidden");
+  document.getElementById("coord-pick-label").textContent =
+    `Arraste o pino laranja ou clique no mapa para "${pt.endereco || pt._id}" (${pt._communityName}) e clique em Salvar GPS.`;
+
+  // Sobe a página automaticamente até o mapa para o admin ver o pino na hora
+  document.querySelector(".map-panel")?.scrollIntoView({ behavior: "smooth", block: "start" });
+
+  const comm = COMMUNITIES_META.find((c) => c.id === pt._communityId) || COMMUNITIES_META[0];
+  const initialLat = pt._lat !== null ? pt._lat : comm.center[0];
+  const initialLng = pt._lng !== null ? pt._lng : comm.center[1];
+
+  moveDraftCoordPin(initialLat, initialLng);
+  if (adminMap) {
+    adminMap.flyTo([initialLat, initialLng], 16, { duration: 0.45 });
+  }
+  showToast("Pino laranja posicionado no mapa! Arraste ou clique no local desejado e clique em 'Salvar GPS'.", 4200);
+}
+
+function stopCoordPicking() {
+  pickingCoordForPoint = null;
+  draftCoordLatLng = null;
+  if (draftCoordMarker && adminMap) {
+    adminMap.removeLayer(draftCoordMarker);
+    draftCoordMarker = null;
+  }
+  document.getElementById("coord-pick-bar").classList.add("hidden");
+}
+
+async function applyCoordFix(pt, lat, lng) {
+  pt._lat = lat;
+  pt._lng = lng;
+  pt.latitude = lat;
+  pt.longitude = lng;
+  pt.geo_status = "VALIDADO_ADMIN";
+
+  auditEntries.unshift({
+    Acao: "CURADORIA_GPS",
+    Ponto_ID: pt._id,
+    Valor_Anterior: "REVISAO_MANUAL",
+    Valor_Novo: `${lat}, ${lng}`
+  });
+
+  if (sessionMode === "cloud") {
+    try {
+      const res = await fetch(cloudConfig.url, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify({
+          action: "admin_update_coords",
+          admin_token: cloudConfig.token,
+          ponto_id: pt._id,
+          latitude: lat,
+          longitude: lng
+        })
+      });
+      const data = await res.json();
+      if (data.status !== "ok") throw new Error(data.message || "Erro ao salvar GPS.");
+      showToast(`Coordenada de ${pt._id} salva na planilha!`);
+    } catch (err) {
+      showToast("Erro: " + err.message);
+    }
+  } else {
+    showToast(`GPS de ${pt._id} fixado (${lat}, ${lng}) — pronto para exportar em GeoJSON/CSV.`);
+  }
+
+  renderAll();
+}
+
+// ============================================================================
+// EXPORTAÇÃO PRIVADA (GEOJSON PARA QGIS E CSV PARA EXCEL / LOOKER STUDIO)
+// ============================================================================
+function exportPrivateGeoJSON() {
+  const pts = getFilteredPoints().filter((p) => p._lat !== null && p._lng !== null);
+  const fc = {
+    type: "FeatureCollection",
+    name: "rederisco_admin_export",
+    features: pts.map((p) => ({
+      type: "Feature",
+      geometry: { type: "Point", coordinates: [p._lng, p._lat] },
+      properties: {
+        id: p._id,
+        comunidade: p._communityName,
+        status_ciclo: p._status,
+        categoria: p._category,
+        endereco: p.endereco || "",
+        descricao: p.descricao || "",
+        altura_agua: p.altura_agua || "",
+        grau_risco: p.grau_risco || "",
+        geo_status: p.geo_status || "",
+        data_hora: p.data_hora || ""
+      }
+    }))
+  };
+
+  triggerDownload(
+    JSON.stringify(fc, null, 2),
+    `rederisco-admin-${new Date().toISOString().slice(0, 10)}.geojson`,
+    "application/geo+json;charset=utf-8"
+  );
+  showToast(`GeoJSON privado exportado (${pts.length} pontos para QGIS).`);
+}
+
+function sanitizeCsvCell(val) {
+  let s = String(val === undefined || val === null ? "" : val).replace(/\r?\n/g, " ");
+  if (/^\s*[=+\-@\t\r]/.test(s)) s = "'" + s;
+  return `"${s.replace(/"/g, '""')}"`;
+}
+
+function exportPrivateCSV() {
+  const pts = getFilteredPoints();
+  const cols = [
+    "id",
+    "comunidade",
+    "status_ciclo",
+    "categoria",
+    "endereco",
+    "descricao",
+    "latitude",
+    "longitude",
+    "geo_status",
+    "data_hora"
+  ];
+  const lines = [cols.join(",")];
+  pts.forEach((p) => {
+    lines.push(
+      [
+        p._id,
+        p._communityName,
+        p._status,
+        p._category,
+        p.endereco || "",
+        p.descricao || "",
+        p._lat ?? "",
+        p._lng ?? "",
+        p.geo_status || "",
+        p.data_hora || ""
+      ]
+        .map(sanitizeCsvCell)
+        .join(",")
+    );
+  });
+
+  triggerDownload(
+    "\uFEFF" + lines.join("\r\n"),
+    `rederisco-admin-${new Date().toISOString().slice(0, 10)}.csv`,
+    "text/csv;charset=utf-8"
+  );
+  showToast(`CSV privado exportado (${pts.length} registros).`);
+}
+
+function triggerDownload(content, filename, mimeType) {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+function escapeHtml(str) {
+  return String(str || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function showToast(msg, durationMs = 3600) {
+  const el = document.getElementById("admin-toast");
+  if (!el) return;
+  if (toastTimer) clearTimeout(toastTimer);
+  el.textContent = msg;
+  el.classList.remove("hidden");
+  toastTimer = setTimeout(() => el.classList.add("hidden"), durationMs);
+}
+
+// ============================================================================
+// IMPORTAÇÃO DA BASE INICIAL (292 PONTOS) PARA A PLANILHA GOOGLE SHEETS
+// ============================================================================
+async function loadLocalSeedPointsRaw() {
+  const batches = await Promise.all(
+    COMMUNITIES_META.map(async (c) => {
+      try {
+        const res = await fetch(c.datasetUrl);
+        if (!res.ok) return [];
+        const data = await res.json();
+        const list = Array.isArray(data) ? data : data.data || [];
+        return list.map((pt, idx) => {
+          const lat = parseFloat(pt.latitude);
+          const lng = parseFloat(pt.longitude);
+          const descParts = [
+            pt.descricao,
+            pt.problema_principal ? `Problema: ${pt.problema_principal}` : "",
+            pt.apontamento ? `Apontamento: ${pt.apontamento}` : "",
+            pt.demanda_urgente ? `Demanda: ${pt.demanda_urgente}` : "",
+            pt.espaco_positivo ? `Potencialidade: ${pt.espaco_positivo}` : "",
+            pt.grau_risco ? `Grau de risco: ${pt.grau_risco}` : "",
+            pt.frequencia ? `Frequência: ${pt.frequencia}` : "",
+            pt.impacto ? `Impacto: ${pt.impacto}` : ""
+          ].filter(Boolean);
+
+          return {
+            id: String(pt.id || `${c.id}-${idx + 1}`),
+            data_hora: pt.data_hora || new Date().toISOString(),
+            comunidade: c.name,
+            categoria: pt.tipo_observacao || pt.tipo_apontamento || pt.categoria || "Inundação",
+            altura_agua: pt.altura_agua || "",
+            endereco: pt.endereco || "",
+            descricao: descParts.join(" | ").slice(0, 980),
+            latitude: Number.isFinite(lat) ? lat : "",
+            longitude: Number.isFinite(lng) ? lng : "",
+            geo_status: pt.geo_status || (Number.isFinite(lat) && Number.isFinite(lng) ? "VALIDADO_AUTO" : "REVISAO_MANUAL"),
+            status_ciclo: pt.status_ciclo || "Registrado",
+            foto_url: pt.foto_url || ""
+          };
+        });
+      } catch (_) {
+        return [];
+      }
+    })
+  );
+  return batches.flat();
+}
+
+async function importLocalSeedToCloud() {
+  if (sessionMode !== "cloud" || !cloudConfig.url || !cloudConfig.token) {
+    showToast("Conecte-se primeiro ao Google Sheets (Nuvem).");
+    return;
+  }
+
+  const btnTop = document.getElementById("btn-import-seed");
+  const btnBanner = document.getElementById("btn-banner-import-seed");
+  if (btnTop) { btnTop.disabled = true; btnTop.textContent = "Importando..."; }
+  if (btnBanner) { btnBanner.disabled = true; btnBanner.textContent = "Importando 292 pontos..."; }
+
+  try {
+    const seedPoints = await loadLocalSeedPointsRaw();
+    const res = await fetch(cloudConfig.url, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify({
+        action: "admin_bulk_import",
+        admin_token: cloudConfig.token,
+        points: seedPoints
+      })
+    });
+    const data = await res.json();
+    if (data.status !== "ok") {
+      throw new Error(data.message || "Seu Apps Script ainda não tem a função admin_bulk_import.");
+    }
+
+    showToast(`Importação concluída: ${data.inserted} inseridos (${data.skipped} já existiam).`, 5000);
+    await loadAllData();
+    renderAll();
+  } catch (err) {
+    const banner = document.getElementById("cloud-empty-banner");
+    if (banner) {
+      const span = banner.querySelector("span");
+      if (span) {
+        span.innerHTML =
+          "<strong>Seu Apps Script ainda está na versão anterior</strong> (por isso o botão direto não importou). " +
+          "Clique em <strong>\"Baixar CSV p/ Sheets\"</strong> ao lado para subir os 292 pontos agora via Google Sheets (Arquivo → Importar), " +
+          "OU cole o novo <code>Code.gs</code> no Apps Script e publique uma <strong>Nova versão</strong>.";
+      }
+    }
+    showToast("Apps Script desatualizado — use 'Baixar CSV p/ Sheets' ou publique Nova versão do Code.gs.", 7000);
+  } finally {
+    if (btnTop) { btnTop.disabled = false; btnTop.textContent = "Importar Base (292 pts)"; }
+    if (btnBanner) { btnBanner.disabled = false; btnBanner.textContent = "Importar 292 pontos agora"; }
+  }
+}
+
+async function downloadSeedCsvForSheets() {
+  const seedPoints = await loadLocalSeedPointsRaw();
+  const headers = [
+    "id", "data_hora", "comunidade", "categoria", "altura_agua", "endereco",
+    "descricao", "latitude", "longitude", "precisao", "geo_status",
+    "status_ciclo", "foto_url", "foto_id", "Device_ID", "Device_Type"
+  ];
+  const lines = [headers.join(",")];
+  seedPoints.forEach((pt) => {
+    lines.push(
+      [
+        pt.id, pt.data_hora, pt.comunidade, pt.categoria, pt.altura_agua, pt.endereco,
+        pt.descricao, pt.latitude, pt.longitude, "", pt.geo_status,
+        pt.status_ciclo, pt.foto_url, "", "IMPORT_ADMIN", "Admin"
+      ]
+        .map(sanitizeCsvCell)
+        .join(",")
+    );
+  });
+  triggerDownload(
+    "\uFEFF" + lines.join("\r\n"),
+    "rederisco-aba-Ocorrencias-292pts.csv",
+    "text/csv;charset=utf-8"
+  );
+  showToast("CSV gerado! No Google Sheets: abra a aba 'Ocorrencias' -> Arquivo -> Importar -> Substituir página atual.");
+}
