@@ -1370,12 +1370,11 @@ function renderResearchersAdminList() {
   ul.innerHTML = researchersList
     .map((r) => {
       const isAtivo = String(r.ativo || "").toUpperCase() === "SIM";
-      const valText = r.validade ? ` • Val: ${r.validade}` : "";
       return `
         <li class="priority-item">
           <div style="min-width:0;">
             <strong>${escapeHtml(r.nome || r.login)}</strong>
-            <span style="display:block;font-size:0.71rem;color:#94a3b8;">@${escapeHtml(r.login)} • ${escapeHtml(r.cargo || "")}${escapeHtml(valText)}</span>
+            <span style="display:block;font-size:0.71rem;color:#94a3b8;">@${escapeHtml(r.login)} • ${escapeHtml(r.cargo || "")} • Acesso permanente</span>
           </div>
           <button
             type="button"
