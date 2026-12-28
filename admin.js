@@ -428,6 +428,7 @@ function createAdminManchaLayer(coords) {
 // ============================================================================
 function initDashboardControls() {
   document.getElementById("filter-community").addEventListener("change", () => {
+    populateCategoryFilterOptions();
     renderAll();
     const sel = document.getElementById("filter-community").value;
     if (sel !== "all" && adminMap) {
@@ -438,6 +439,7 @@ function initDashboardControls() {
     }
   });
 
+  document.getElementById("filter-category")?.addEventListener("change", renderTableAndMap);
   document.getElementById("filter-status").addEventListener("change", renderTableAndMap);
   document.getElementById("filter-manual-only").addEventListener("change", renderTableAndMap);
   document.getElementById("search-input").addEventListener("input", renderTableAndMap);
@@ -491,13 +493,59 @@ function getCommunityScopedPoints() {
   return allPoints.filter((p) => p._communityId === commFilter);
 }
 
+function normalizeMappingTypeLabel(raw) {
+  const s = String(raw || "").trim();
+  const n = s
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+  if (!n) return "Outro";
+  if (n.includes("problema") || n.includes("risco")) return "Problemas e Riscos";
+  if (n.includes("potencial") || n.includes("forca")) return "Potencialidades";
+  if (n.includes("demanda") || n.includes("necessidade")) return "Demandas";
+  if (n.includes("inundac") || n.includes("alta:") || n.includes("media:") || n.includes("baixa:")) return "Inundação";
+  if (n.includes("alagament")) return "Alagamento";
+  if (n.includes("desliz")) return "Deslizamento";
+  if (n.includes("oficina") || n.includes("referenc")) return "Ponto de Referência / Oficina";
+  return s;
+}
+
+function populateCategoryFilterOptions() {
+  const sel = document.getElementById("filter-category");
+  if (!sel) return;
+  const previous = sel.value || "all";
+  const scoped = getCommunityScopedPoints();
+  const counts = {};
+  scoped.forEach((p) => {
+    const label = normalizeMappingTypeLabel(p._category);
+    counts[label] = (counts[label] || 0) + 1;
+  });
+
+  const sorted = Object.entries(counts).sort((a, b) => b[1] - a[1]);
+  sel.innerHTML = '<option value="all">Todos os tipos de mapeamento</option>';
+  sorted.forEach(([label, count]) => {
+    const opt = document.createElement("option");
+    opt.value = label;
+    opt.textContent = `${label} (${count})`;
+    sel.appendChild(opt);
+  });
+
+  if (previous !== "all" && counts[previous]) {
+    sel.value = previous;
+  } else {
+    sel.value = "all";
+  }
+}
+
 function getFilteredPoints() {
   const base = getCommunityScopedPoints();
+  const catFilter = document.getElementById("filter-category")?.value || "all";
   const statusFilter = document.getElementById("filter-status").value;
   const manualOnly = document.getElementById("filter-manual-only").checked;
   const q = document.getElementById("search-input").value.trim().toLowerCase();
 
   return base.filter((p) => {
+    if (catFilter !== "all" && normalizeMappingTypeLabel(p._category) !== catFilter) return false;
     if (statusFilter !== "all" && p._status !== statusFilter) return false;
     if (manualOnly && p._lat !== null && p._lng !== null) return false;
     if (q) {
@@ -509,6 +557,7 @@ function getFilteredPoints() {
 }
 
 function renderAll() {
+  populateCategoryFilterOptions();
   renderKpisAndAnalytics();
   renderTableAndMap();
 }
