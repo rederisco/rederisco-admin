@@ -510,6 +510,57 @@ html, body {
   align-items: center;
 }
 
+.backup-box {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 0.76rem;
+  color: #cbd5e1;
+}
+
+.backup-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.priority-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.confirm-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  background: rgba(34, 197, 94, 0.16);
+  color: #86efac;
+  white-space: nowrap;
+}
+
+.confirm-pill-zero {
+  background: rgba(148, 163, 184, 0.14);
+  color: #94a3b8;
+}
+
+@media print {
+  body { background: #ffffff; color: #0f172a; }
+  .topbar-actions, .map-toolbar, .table-filters, .action-btns, .backup-actions, #auth-gate, #admin-toast { display: none !important; }
+  .panel, .kpi-card { background: #ffffff; color: #0f172a; border: 1px solid #cbd5e1; break-inside: avoid; }
+  .kpi-label, .panel-hint, .cell-desc { color: #475569; }
+  .cell-title, .bar-meta { color: #0f172a; }
+}
+
 .admin-map {
   width: 100%;
   height: 440px;

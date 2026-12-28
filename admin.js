@@ -50,6 +50,7 @@ let allPoints = [];
 let statusOverrides = {};
 let unsavedChanges = 0;
 let auditEntries = [];
+let backupInfo = { last_backup_at: "", last_backup_file: "", daily_trigger_active: false };
 
 let adminMap = null;
 let satelliteLayer = null;
@@ -229,6 +230,8 @@ async function loadAllData() {
 
       allPoints = (payload.data || []).map((pt, idx) => normalizePoint(pt, inferCommunityId(pt.comunidade), idx));
       auditEntries = payload.audit_log || [];
+      backupInfo = payload.backup_info || backupInfo;
+      renderBackupStatus();
       document
         .getElementById("cloud-empty-banner")
         ?.classList.toggle("hidden", allPoints.length > 0);
@@ -290,6 +293,7 @@ function normalizePoint(pt, communityId, idx) {
     _lat: Number.isFinite(lat) ? lat : null,
     _lng: Number.isFinite(lng) ? lng : null,
     _status: STATUS_META[status] ? status : "Registrado",
+    _confirmacoes: Number(pt.confirmacoes || 0) || 0,
     _category: pt.tipo_observacao || pt.tipo_apontamento || pt.categoria || pt.altura_agua || "Registro"
   });
 }
@@ -491,6 +495,10 @@ function initDashboardControls() {
   document.getElementById("btn-banner-download-seed-csv")?.addEventListener("click", downloadSeedCsvForSheets);
   document.getElementById("btn-export-geojson").addEventListener("click", exportPrivateGeoJSON);
   document.getElementById("btn-export-csv").addEventListener("click", exportPrivateCSV);
+  document.getElementById("btn-backup-now")?.addEventListener("click", triggerAdminBackup);
+  document.getElementById("btn-panel-backup-now")?.addEventListener("click", triggerAdminBackup);
+  document.getElementById("btn-panel-schedule-backup")?.addEventListener("click", activateDailyBackupTrigger);
+  document.getElementById("btn-print-boletim")?.addEventListener("click", () => window.print());
 
   document.getElementById("btn-logout").addEventListener("click", () => {
     sessionStorage.removeItem(SESSION_KEY);
@@ -624,6 +632,10 @@ function renderKpisAndAnalytics() {
     .map(([label, count]) => ({ label, count, total, color: "#3b82f6" }));
   renderBars("chart-categories", topCats);
 
+  // Ranking de Validação Comunitária & Priorização (BI)
+  renderPriorityRanking(pts);
+  renderBackupStatus();
+
   // AuditLog
   const auditUl = document.getElementById("audit-log-list");
   if (!auditEntries.length) {
@@ -694,6 +706,11 @@ function renderTableAndMap() {
           <td>
             <span class="geo-tag ${hasGps ? "geo-ok" : "geo-manual"}">
               ${hasGps ? "Validado" : "Revisão Manual"}
+            </span>
+          </td>
+          <td>
+            <span class="confirm-pill ${p._confirmacoes > 0 ? "" : "confirm-pill-zero"}">
+              ✓ ${p._confirmacoes}
             </span>
           </td>
           <td>
@@ -1204,4 +1221,132 @@ async function downloadSeedCsvForSheets() {
     "text/csv;charset=utf-8"
   );
   showToast("CSV gerado! No Google Sheets: abra a aba 'Ocorrencias' -> Arquivo -> Importar -> Substituir página atual.");
+}
+
+// ============================================================================
+// BI DE PRIORIZAÇÃO COMUNITÁRIA + ROTINA DE BACKUP AUTOMATIZADO
+// ============================================================================
+function computePriorityScore(pt) {
+  let score = (pt._confirmacoes || 0) * 3;
+  const txt = `${pt._category || ""} ${pt.altura_agua || ""} ${pt.grau_risco || ""} ${pt.descricao || ""}`.toLowerCase();
+  if (txt.includes("muito alto") || txt.includes("alta:") || txt.includes("80 cm") || txt.includes("desliz")) score += 4;
+  else if (txt.includes("alto") || txt.includes("problema") || txt.includes("risco") || txt.includes("alagament")) score += 2;
+  if (pt._status === "Resolvido") score = Math.max(0, score - 5);
+  return score;
+}
+
+function renderPriorityRanking(pts) {
+  const ul = document.getElementById("priority-ranking-list");
+  if (!ul) return;
+
+  const ranked = pts
+    .slice()
+    .map((p) => ({ pt: p, score: computePriorityScore(p) }))
+    .sort((a, b) => b.pt._confirmacoes - a.pt._confirmacoes || b.score - a.score)
+    .slice(0, 6);
+
+  if (!ranked.length) {
+    ul.innerHTML = "<li>Sem ocorrências no filtro atual.</li>";
+    return;
+  }
+
+  ul.innerHTML = ranked
+    .map(({ pt }) => {
+      const label = pt.endereco || pt._id;
+      const canPromote = pt._status === "Registrado";
+      return `
+        <li class="priority-item">
+          <div style="min-width:0;">
+            <strong style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:210px;" title="${escapeHtml(label)}">${escapeHtml(label)}</strong>
+            <span style="color:#94a3b8;font-size:0.71rem;">${escapeHtml(pt._communityName)} • ${escapeHtml(pt._status)} • ✓ ${pt._confirmacoes} conf.</span>
+          </div>
+          ${
+            canPromote
+              ? `<button type="button" class="btn btn-sm btn-outline btn-promote-confirmed" data-id="${escapeHtml(pt._id)}">Confirmar</button>`
+              : `<span class="confirm-pill">${escapeHtml(pt._status)}</span>`
+          }
+        </li>
+      `;
+    })
+    .join("");
+
+  ul.querySelectorAll(".btn-promote-confirmed").forEach((btn) => {
+    btn.addEventListener("click", () => handleStatusChange(btn.dataset.id, "Confirmado"));
+  });
+}
+
+function renderBackupStatus() {
+  const textEl = document.getElementById("backup-status-text");
+  const schedBtn = document.getElementById("btn-panel-schedule-backup");
+  if (!textEl) return;
+
+  if (sessionMode === "cloud") {
+    schedBtn?.classList.remove("hidden");
+    const lastStr = backupInfo.last_backup_at
+      ? new Date(backupInfo.last_backup_at).toLocaleString("pt-BR")
+      : "Ainda não executado";
+    const schedLabel = backupInfo.daily_trigger_active ? "Diário 03h ATIVO ✓" : "Diário 03h inativo";
+    textEl.textContent = `Último backup Drive: ${lastStr} • ${schedLabel}`;
+    if (schedBtn) {
+      schedBtn.textContent = backupInfo.daily_trigger_active ? "Reagendar 03h ✓" : "Ativar Diário (03h)";
+    }
+  } else {
+    schedBtn?.classList.add("hidden");
+    textEl.textContent = "Modo Local: clique abaixo para baixar snapshot completo em JSON.";
+  }
+}
+
+async function triggerAdminBackup() {
+  if (sessionMode === "cloud" && cloudConfig.url && cloudConfig.token) {
+    try {
+      showToast("Gerando backup privado no Google Drive...", 4000);
+      const res = await fetch(cloudConfig.url, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify({ action: "admin_run_backup", admin_token: cloudConfig.token })
+      });
+      const data = await res.json();
+      if (data.status !== "ok") {
+        throw new Error(data.message || "Atualize o Code.gs para habilitar backup direto no Drive.");
+      }
+      backupInfo.last_backup_at = data.generated_at;
+      backupInfo.last_backup_file = data.file_name;
+      renderBackupStatus();
+      showToast(`Backup salvo no Drive: ${data.file_name} (${data.counts?.ocorrencias || 0} registros).`, 5000);
+      return;
+    } catch (err) {
+      showToast("Baixando backup JSON local (para salvar no Drive, publique o novo Code.gs).", 5000);
+    }
+  }
+
+  const snapshot = {
+    generated_at: new Date().toISOString(),
+    total: allPoints.length,
+    ocorrencias: allPoints,
+    audit_log: auditEntries
+  };
+  triggerDownload(
+    JSON.stringify(snapshot, null, 2),
+    `rederisco-backup-${new Date().toISOString().slice(0, 10)}.json`,
+    "application/json;charset=utf-8"
+  );
+  showToast(`Snapshot JSON baixado (${allPoints.length} registros).`);
+}
+
+async function activateDailyBackupTrigger() {
+  if (sessionMode !== "cloud") return;
+  try {
+    const res = await fetch(cloudConfig.url, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify({ action: "admin_setup_backup_trigger", admin_token: cloudConfig.token })
+    });
+    const data = await res.json();
+    if (data.status !== "ok") throw new Error(data.message || "Atualize o Code.gs primeiro.");
+    backupInfo.daily_trigger_active = true;
+    renderBackupStatus();
+    showToast(data.message || "Backup diário às 03h ativado no Google Drive!", 5000);
+  } catch (err) {
+    showToast("Para ativar o agendamento diário, publique a nova versão do Code.gs no Apps Script.", 6000);
+  }
 }

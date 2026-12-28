@@ -125,6 +125,14 @@
           Exportar CSV
         </button>
 
+        <button id="btn-backup-now" type="button" class="btn btn-outline" title="Gerar backup completo da base (Drive ou arquivo JSON)">
+          Backup
+        </button>
+
+        <button id="btn-print-boletim" type="button" class="btn btn-outline" title="Gerar boletim executivo pronto para salvar em PDF">
+          Boletim PDF
+        </button>
+
         <button id="btn-logout" type="button" class="btn btn-ghost" title="Encerrar sessão administrativa">
           Sair
         </button>
@@ -232,6 +240,22 @@
             </div>
 
             <div class="chart-block">
+              <h3>Validação Comunitária &amp; Priorização (BI)</h3>
+              <ul id="priority-ranking-list" class="audit-list"></ul>
+            </div>
+
+            <div class="chart-block">
+              <h3>Backup Automático (Rotação 30 dias)</h3>
+              <div id="backup-status-box" class="backup-box">
+                <span id="backup-status-text">Nenhum backup registrado ainda nesta sessão.</span>
+                <div class="backup-actions">
+                  <button id="btn-panel-backup-now" type="button" class="btn btn-sm btn-outline">Fazer Backup Agora</button>
+                  <button id="btn-panel-schedule-backup" type="button" class="btn btn-sm btn-ghost hidden">Ativar Diário (03h)</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="chart-block">
               <h3>Últimas Alterações (AuditLog)</h3>
               <ul id="audit-log-list" class="audit-list"></ul>
             </div>
@@ -280,6 +304,7 @@
                 <th>Local / Relato</th>
                 <th>Categoria</th>
                 <th>GPS</th>
+                <th>Confirmações</th>
                 <th>Status do Ciclo (Admin)</th>
                 <th>Ações</th>
               </tr>
