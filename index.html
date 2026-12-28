@@ -49,11 +49,16 @@
 
       <!-- Painel Modo Nuvem (Apps Script com ADMIN_TOKEN) -->
       <form id="auth-panel-cloud" class="auth-panel hidden" novalidate>
-        <div class="field-group">
+        <div id="fixed-url-status" class="auth-hint" style="margin-bottom:12px;display:flex;align-items:center;justify-content:space-between;gap:8px;">
+          <span>Planilha RedeRisco configurada &#10003;</span>
+          <button id="btn-toggle-url-field" type="button" class="btn btn-sm btn-ghost">Alterar URL</button>
+        </div>
+        <div id="script-url-group" class="field-group hidden">
           <label for="input-script-url">URL do Web App (Google Apps Script)</label>
           <input
             id="input-script-url"
             type="url"
+            value="https://script.google.com/macros/s/AKfycbycFhhdIwkApzStAD7uskt6VFSWLAG9xor95ZUufK9pnkt6HFoqhktCAPMxwwWPLcWpNw/exec"
             placeholder="https://script.google.com/macros/s/.../exec"
             autocomplete="off"
             required
@@ -64,14 +69,14 @@
           <input
             id="input-admin-token"
             type="password"
-            placeholder="Digite o token configurado nas Propriedades do Script"
+            placeholder="Digite seu ADMIN_TOKEN"
             autocomplete="current-password"
             required
           />
         </div>
         <div id="auth-error" class="auth-error hidden" role="alert"></div>
         <button id="btn-enter-cloud" type="submit" class="btn btn-primary btn-block">
-          Autenticar e Conectar à Planilha
+          Autenticar e Entrar no Dashboard
         </button>
       </form>
 

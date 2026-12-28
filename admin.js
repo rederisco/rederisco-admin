@@ -4,6 +4,8 @@
  */
 const IS_LOCALHOST =
   window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1";
+const DEFAULT_APPS_SCRIPT_URL =
+  "https://script.google.com/macros/s/AKfycbycFhhdIwkApzStAD7uskt6VFSWLAG9xor95ZUufK9pnkt6HFoqhktCAPMxwwWPLcWpNw/exec";
 const LAST_URL_KEY = "rederisco_admin_last_script_url";
 
 const COMMUNITIES_META = [
@@ -89,13 +91,23 @@ function initAuthGate() {
   tabLocal.addEventListener("click", () => switchMode("local"));
   tabCloud.addEventListener("click", () => switchMode("cloud"));
 
-  // Preenche automaticamente a última URL /exec usada neste navegador (nunca salva a senha)
+  // Preenche automaticamente a URL padrão fixada (ou última usada) e oculta o campo por padrão
+  const urlInput = document.getElementById("input-script-url");
+  const urlGroup = document.getElementById("script-url-group");
+  const toggleUrlBtn = document.getElementById("btn-toggle-url-field");
   try {
     const savedUrl = localStorage.getItem(LAST_URL_KEY);
-    if (savedUrl) {
-      document.getElementById("input-script-url").value = savedUrl;
+    if (urlInput) {
+      urlInput.value = savedUrl || DEFAULT_APPS_SCRIPT_URL;
     }
-  } catch (_) {}
+  } catch (_) {
+    if (urlInput) urlInput.value = DEFAULT_APPS_SCRIPT_URL;
+  }
+
+  toggleUrlBtn?.addEventListener("click", () => {
+    const isHidden = urlGroup?.classList.toggle("hidden");
+    toggleUrlBtn.textContent = isHidden ? "Alterar URL" : "Ocultar URL";
+  });
 
   // Na versão hospedada na nuvem (GitHub Pages), oculta o Modo Local e exige sempre login com ADMIN_TOKEN
   if (!IS_LOCALHOST) {
@@ -117,10 +129,10 @@ function initAuthGate() {
     e.preventDefault();
     errEl.classList.add("hidden");
 
-    const url = document.getElementById("input-script-url").value.trim();
+    const url = document.getElementById("input-script-url").value.trim() || DEFAULT_APPS_SCRIPT_URL;
     const token = document.getElementById("input-admin-token").value.trim();
-    if (!url || !token) {
-      showAuthError("Informe a URL do Apps Script e o ADMIN_TOKEN.");
+    if (!token) {
+      showAuthError("Digite o ADMIN_TOKEN para entrar.");
       return;
     }
 
