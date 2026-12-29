@@ -901,8 +901,23 @@ html, body {
 
 .admin-shell {
   display: grid;
-  grid-template-columns: 236px 1fr;
+  grid-template-columns: 236px minmax(0, 1fr);
   min-height: calc(100vh - 68px);
+}
+
+.admin-shell > .main-wrap {
+  min-width: 0;
+  width: 100%;
+  max-width: none;
+  overflow-x: hidden;
+}
+
+.admin-view,
+.panel,
+.table-panel,
+.table-scroll {
+  min-width: 0;
+  max-width: 100%;
 }
 
 .admin-sidebar-nav {
