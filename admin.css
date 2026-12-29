@@ -1148,3 +1148,102 @@ html, body {
     display: flex !important;
   }
 }
+
+
+/* ============================================================================
+   CLASSIFICADOR DE RASTER NO ATLAS INTERATIVO (ESTILO QGIS)
+   ============================================================================ */
+.atlas-mode-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 4px;
+  background: var(--bg);
+  border-radius: 11px;
+  margin-bottom: 14px;
+}
+
+.atlas-mode-tab {
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 8px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background-color 0.16s ease, color 0.16s ease;
+}
+
+.atlas-mode-tab.active {
+  background: var(--accent);
+  color: #ffffff;
+}
+
+.raster-box {
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--surface-soft);
+  border: 1px solid rgba(230, 126, 34, 0.35);
+  margin-bottom: 12px;
+}
+
+.raster-stats-pill {
+  font-size: 0.73rem;
+  font-weight: 700;
+  color: #fde68a;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.3);
+  border-radius: 8px;
+  padding: 6px 10px;
+  margin-bottom: 10px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.raster-classes-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.raster-class-row {
+  display: grid;
+  grid-template-columns: 34px 76px 1fr;
+  gap: 6px;
+  align-items: center;
+}
+
+.raster-class-row input[type="color"] {
+  width: 34px;
+  height: 30px;
+  padding: 2px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  cursor: pointer;
+}
+
+.raster-class-row input[type="number"],
+.raster-class-row input[type="text"] {
+  width: 100%;
+  padding: 5px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 0.75rem;
+}
+
+.raster-bounds-details {
+  font-size: 0.76rem;
+  color: var(--muted);
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+}
+
+.raster-bounds-details summary {
+  cursor: pointer;
+  font-weight: 700;
+  color: #cbd5e1;
+}

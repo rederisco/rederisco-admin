@@ -307,15 +307,24 @@
           </div>
 
           <div class="atlas-workspace-grid">
-            <!-- Formulário Dedicado para Adicionar Novo Layer do Atlas -->
+            <!-- Formulário Dedicado para Adicionar Novo Layer do Atlas (Vetorial ou Raster Classificado) -->
             <section class="panel">
               <div class="panel-header">
                 <div>
                   <h2>+ Adicionar Novo Layer ao Atlas</h2>
-                  <span class="panel-hint">Suba um arquivo .kml / .geojson ou cole um link HTTPS</span>
+                  <span class="panel-hint">Suporta Vetor (.kml, .geojson) e Raster (.tif/.tiff GeoTIFF, .png, .jpg) com classificação</span>
                 </div>
               </div>
               <form id="form-atlas-layer" class="panel-pad">
+                <div class="atlas-mode-tabs" role="tablist">
+                  <button id="tab-atlas-vector" type="button" class="atlas-mode-tab active" data-atlas-type="vector">
+                    Vetorial (KML / GeoJSON)
+                  </button>
+                  <button id="tab-atlas-raster" type="button" class="atlas-mode-tab" data-atlas-type="raster">
+                    Raster (GeoTIFF / Classificação)
+                  </button>
+                </div>
+
                 <div class="form-grid-2">
                   <div class="field-group">
                     <label for="atlas-comm">Território do Atlas *</label>
@@ -328,9 +337,10 @@
                     <select id="atlas-grupo" class="select-ctrl" style="width:100%;" required>
                       <option value="Suscetibilidade / Encostas">Suscetibilidade / Encostas</option>
                       <option value="Hidrografia & Drenagem">Hidrografia &amp; Drenagem</option>
+                      <option value="Altimetria / MDT / Declividade">Altimetria / MDT / Declividade</option>
+                      <option value="Vegetação / NDVI / Calor">Vegetação / NDVI / Calor</option>
                       <option value="Equipamentos Comunitários">Equipamentos Comunitários</option>
                       <option value="Uso e Ocupação do Solo">Uso e Ocupação do Solo</option>
-                      <option value="Infraestrutura & Mobilidade">Infraestrutura &amp; Mobilidade</option>
                       <option value="Mapas Temáticos">Outros Mapas Temáticos</option>
                     </select>
                   </div>
@@ -338,34 +348,120 @@
 
                 <div class="field-group">
                   <label for="atlas-nome">Nome do Layer / Mapa Temático *</label>
-                  <input id="atlas-nome" type="text" placeholder="Ex.: Áreas de Suscetibilidade a Deslizamento (CPRM)" required maxlength="100" />
+                  <input id="atlas-nome" type="text" placeholder="Ex.: Declividade do Terreno (MDT) ou Suscetibilidade" required maxlength="100" />
                 </div>
 
-                <div class="form-grid-2">
-                  <div class="field-group">
-                    <label for="atlas-cor">Cor da Camada</label>
-                    <input id="atlas-cor" type="color" value="#e67e22" style="height:40px;padding:4px;" />
+                <!-- PAINEL VETORIAL -->
+                <div id="atlas-vector-fields">
+                  <div class="form-grid-2">
+                    <div class="field-group">
+                      <label for="atlas-cor">Cor da Camada</label>
+                      <input id="atlas-cor" type="color" value="#e67e22" style="height:40px;padding:4px;" />
+                    </div>
+                    <div class="field-group">
+                      <label for="atlas-opacidade">Opacidade (<span id="atlas-op-val">35%</span>)</label>
+                      <input id="atlas-opacidade" type="range" min="10" max="90" value="35" style="padding:0;accent-color:#e67e22;" />
+                    </div>
                   </div>
+
                   <div class="field-group">
-                    <label for="atlas-opacidade">Opacidade de Preenchimento (<span id="atlas-op-val">35%</span>)</label>
-                    <input id="atlas-opacidade" type="range" min="10" max="90" value="35" style="padding:0;accent-color:#e67e22;" />
+                    <label for="atlas-file-input">Enviar arquivo KML ou GeoJSON (até ~45 KB direto na nuvem)</label>
+                    <input id="atlas-file-input" type="file" accept=".kml,.geojson,.json" />
+                    <small id="atlas-file-status" class="panel-hint" style="display:block;margin-top:4px;"></small>
+                  </div>
+
+                  <div class="field-group">
+                    <label for="atlas-kml-url">OU Link HTTPS do KML / GeoJSON (camadas grandes)</label>
+                    <input id="atlas-kml-url" type="url" placeholder="https://.../camada-tematica.geojson ou data/camada.kml" maxlength="500" />
                   </div>
                 </div>
 
-                <div class="field-group">
-                  <label for="atlas-file-input">Enviar arquivo KML ou GeoJSON (direto para a nuvem, até ~45 KB)</label>
-                  <input id="atlas-file-input" type="file" accept=".kml,.geojson,.json" />
-                  <small id="atlas-file-status" class="panel-hint" style="display:block;margin-top:4px;"></small>
-                </div>
+                <!-- PAINEL RASTER + CLASSIFICADOR ESTILO QGIS -->
+                <div id="atlas-raster-fields" class="hidden">
+                  <div class="field-group">
+                    <label for="atlas-raster-file">Arquivo Raster (.tif, .tiff GeoTIFF, .png, .jpg, .webp) *</label>
+                    <input id="atlas-raster-file" type="file" accept=".tif,.tiff,.png,.jpg,.jpeg,.webp" />
+                    <small id="atlas-raster-status" class="panel-hint" style="display:block;margin-top:4px;">
+                      GeoTIFF em WGS84 ou SIRGAS 2000 / UTM 25S (QGIS) tem coordenadas lidas automaticamente!
+                    </small>
+                  </div>
 
-                <div class="field-group">
-                  <label for="atlas-kml-url">OU Link HTTPS do KML / GeoJSON (ideal para camadas grandes)</label>
-                  <input id="atlas-kml-url" type="url" placeholder="https://.../camada-tematica.geojson ou data/camada.kml" maxlength="500" />
+                  <div id="raster-classifier-box" class="raster-box hidden">
+                    <div class="raster-stats-pill" id="raster-stats-pill">Min: -- • Max: -- • CRS: --</div>
+
+                    <div class="form-grid-2">
+                      <div class="field-group">
+                        <label for="raster-class-method">Método de Classificação</label>
+                        <select id="raster-class-method" class="select-ctrl" style="width:100%;">
+                          <option value="equal">Intervalos Iguais</option>
+                          <option value="quantile">Quantis (Distribuição)</option>
+                          <option value="continuous">Gradiente Contínuo</option>
+                          <option value="manual">Quebras Manuais</option>
+                          <option value="original_rgb">Cores Originais (RGB)</option>
+                        </select>
+                      </div>
+                      <div class="field-group">
+                        <label for="raster-num-classes">Nº de Classes</label>
+                        <select id="raster-num-classes" class="select-ctrl" style="width:100%;">
+                          <option value="3">3 classes</option>
+                          <option value="4">4 classes</option>
+                          <option value="5" selected>5 classes</option>
+                          <option value="6">6 classes</option>
+                          <option value="7">7 classes</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <div class="form-grid-2">
+                      <div class="field-group">
+                        <label for="raster-palette">Paleta Cartográfica</label>
+                        <select id="raster-palette" class="select-ctrl" style="width:100%;">
+                          <option value="risco">Risco / Suscetibilidade (Verde → Vermelho)</option>
+                          <option value="hipsometria">Elevação / MDT (Hipsometria)</option>
+                          <option value="agua">Água / Inundação (Azul)</option>
+                          <option value="ndvi">Vegetação / NDVI</option>
+                          <option value="termal">Temperatura / Calor</option>
+                          <option value="cinza">Escala de Cinza</option>
+                        </select>
+                      </div>
+                      <div class="field-group">
+                        <label for="raster-opacity">Opacidade no Mapa (<span id="raster-op-val">75%</span>)</label>
+                        <input id="raster-opacity" type="range" min="15" max="100" value="75" style="padding:0;accent-color:#e67e22;" />
+                      </div>
+                    </div>
+
+                    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
+                      <label class="check-ctrl">
+                        <input id="raster-invert-palette" type="checkbox" />
+                        <span>Inverter paleta</span>
+                      </label>
+                      <button id="btn-raster-reclassify" type="button" class="btn btn-sm btn-outline">
+                        Reclassificar &amp; Pré-visualizar
+                      </button>
+                    </div>
+
+                    <!-- Editor interativo das classes (Cor + Limite Superior + Rótulo da Legenda) -->
+                    <div id="raster-classes-editor" class="raster-classes-editor"></div>
+
+                    <!-- Extensão Geográfica (auto-preenchida para GeoTIFF; editável para PNG/JPG) -->
+                    <details class="raster-bounds-details">
+                      <summary>Extensão Geográfica (Bounding Box WGS84)</summary>
+                      <div class="form-grid-2" style="margin-top:8px;">
+                        <div class="field-group"><label for="raster-south">Sul (Min Lat)</label><input id="raster-south" type="number" step="any" /></div>
+                        <div class="field-group"><label for="raster-north">Norte (Max Lat)</label><input id="raster-north" type="number" step="any" /></div>
+                        <div class="field-group"><label for="raster-west">Oeste (Min Lng)</label><input id="raster-west" type="number" step="any" /></div>
+                        <div class="field-group"><label for="raster-east">Leste (Max Lng)</label><input id="raster-east" type="number" step="any" /></div>
+                      </div>
+                      <button id="btn-raster-use-preview-bounds" type="button" class="btn btn-sm btn-ghost">
+                        Ajustar à área atual da prévia do mapa
+                      </button>
+                    </details>
+                  </div>
                 </div>
 
                 <div class="field-group">
                   <label for="atlas-desc">Descrição / Fonte Técnica (exibida na legenda do Atlas)</label>
-                  <textarea id="atlas-desc" rows="2" class="admin-textarea" placeholder="Ex.: Mapeamento de setores de risco geológico • GEOTEC / UFPE" maxlength="500"></textarea>
+                  <textarea id="atlas-desc" rows="2" class="admin-textarea" placeholder="Ex.: Mapeamento de declividade / setores de risco • GEOTEC / UFPE" maxlength="500"></textarea>
                 </div>
 
                 <div id="atlas-form-error" class="auth-error hidden" role="alert"></div>
@@ -834,6 +930,8 @@
     integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
     crossorigin=""
   ></script>
+  <script src="https://unpkg.com/geotiff@2.1.3/dist-browser/geotiff.js" crossorigin=""></script>
+  <script src="./rasterEngine.js"></script>
   <script src="./admin.js"></script>
 </body>
 </html>

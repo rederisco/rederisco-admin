@@ -73,6 +73,11 @@ let atlasLayersList = [];
 let atlasPreviewMap = null;
 let atlasPreviewGroup = null;
 let pendingAtlasGeoJsonText = "";
+let activeAtlasInputMode = "vector"; // "vector" | "raster"
+let currentParsedRaster = null;
+let currentRasterClasses = [];
+let currentRasterDataUrl = "";
+let draftRasterPreviewOverlay = null;
 let parsedCsvHeaders = [];
 let parsedCsvRows = [];
 let processedCsvPoints = [];
@@ -2278,6 +2283,17 @@ async function renderAtlasPreviewLayers() {
   for (const layer of atlasLayersList) {
     if (String(layer.ativo || "SIM").toUpperCase() !== "SIM") continue;
     try {
+      const isRaster = String(layer.layer_type || "vector").toLowerCase() === "raster";
+      if (isRaster) {
+        const imgUrl = layer.raster_url || layer.raster_base64 || "";
+        const bounds = layer.bounds_json ? JSON.parse(layer.bounds_json) : null;
+        if (imgUrl && Array.isArray(bounds) && bounds.length === 2) {
+          const op = Math.min(1, Math.max(0.1, Number(layer.opacidade) || 0.75));
+          L.imageOverlay(imgUrl, bounds, { opacity: op }).addTo(atlasPreviewGroup);
+        }
+        continue;
+      }
+
       let gj = null;
       if (layer.geojson_inline) {
         gj = JSON.parse(layer.geojson_inline);
@@ -2331,11 +2347,12 @@ function renderAtlasLayersAdminList() {
   ul.innerHTML = atlasLayersList
     .map((layer) => {
       const isAtivo = String(layer.ativo || "SIM").toUpperCase() === "SIM";
-      const srcTag = layer.kml_url ? "Link KML/GeoJSON" : "Arquivo embutido";
+      const isRaster = String(layer.layer_type || "vector").toLowerCase() === "raster";
+      const srcTag = isRaster ? "RASTER Classificado" : (layer.kml_url ? "Link KML/GeoJSON" : "Vetor embutido");
       return `
         <li class="priority-item">
           <div style="display:flex;align-items:center;gap:10px;min-width:0;">
-            <span class="atlas-layer-swatch" style="background:${escapeHtml(layer.cor || "#e67e22")}"></span>
+            <span class="atlas-layer-swatch" style="background:${isRaster ? "linear-gradient(135deg,#16a34a,#facc15,#dc2626)" : escapeHtml(layer.cor || "#e67e22")}"></span>
             <div style="min-width:0;">
               <strong>${escapeHtml(layer.nome)}</strong>
               <span style="display:block;font-size:0.71rem;color:#94a3b8;">
@@ -2420,6 +2437,19 @@ function initAtlasManager() {
     if (opVal) opVal.textContent = `${opRange.value}%`;
   });
 
+  // Alternância Vetor vs Raster Classificado
+  const vectorFields = document.getElementById("atlas-vector-fields");
+  const rasterFields = document.getElementById("atlas-raster-fields");
+  document.querySelectorAll(".atlas-mode-tab").forEach((tab) => {
+    tab.addEventListener("click", () => {
+      activeAtlasInputMode = tab.dataset.atlasType === "raster" ? "raster" : "vector";
+      document.querySelectorAll(".atlas-mode-tab").forEach((t) => t.classList.toggle("active", t === tab));
+      vectorFields?.classList.toggle("hidden", activeAtlasInputMode !== "vector");
+      rasterFields?.classList.toggle("hidden", activeAtlasInputMode !== "raster");
+    });
+  });
+
+  // --- MODO VETORIAL ---
   const fileInput = document.getElementById("atlas-file-input");
   const fileStatus = document.getElementById("atlas-file-status");
   fileInput?.addEventListener("change", async (e) => {
@@ -2454,6 +2484,177 @@ function initAtlasManager() {
     }
   });
 
+  // --- MODO RASTER (GeoTIFF / PNG / JPG) + CLASSIFICADOR ESTILO QGIS ---
+  const rasterFileEl = document.getElementById("atlas-raster-file");
+  const rasterStatusEl = document.getElementById("atlas-raster-status");
+  const rasterBox = document.getElementById("raster-classifier-box");
+  const rasterStatsPill = document.getElementById("raster-stats-pill");
+  const rasterOpEl = document.getElementById("raster-opacity");
+  const rasterOpVal = document.getElementById("raster-op-val");
+
+  const getBoundsFromInputs = () => {
+    const s = parseFloat(document.getElementById("raster-south")?.value);
+    const n = parseFloat(document.getElementById("raster-north")?.value);
+    const w = parseFloat(document.getElementById("raster-west")?.value);
+    const e = parseFloat(document.getElementById("raster-east")?.value);
+    if ([s, n, w, e].every(Number.isFinite)) return [[s, w], [n, e]];
+    return currentParsedRaster?.bounds || [[-8.145, -34.995], [-8.095, -34.94]];
+  };
+
+  const setBoundsInputs = (bounds) => {
+    if (!Array.isArray(bounds) || bounds.length !== 2) return;
+    document.getElementById("raster-south").value = Number(bounds[0][0]).toFixed(6);
+    document.getElementById("raster-west").value = Number(bounds[0][1]).toFixed(6);
+    document.getElementById("raster-north").value = Number(bounds[1][0]).toFixed(6);
+    document.getElementById("raster-east").value = Number(bounds[1][1]).toFixed(6);
+  };
+
+  const renderClassesEditorUI = () => {
+    const wrap = document.getElementById("raster-classes-editor");
+    if (!wrap) return;
+    const method = document.getElementById("raster-class-method")?.value || "equal";
+    if (method === "original_rgb") {
+      wrap.innerHTML = '<div class="panel-hint">Modo Cores Originais (RGB): preserva as cores nativas da imagem raster.</div>';
+      return;
+    }
+    wrap.innerHTML = currentRasterClasses
+      .map(
+        (cls, idx) => `
+          <div class="raster-class-row" data-cls-idx="${idx}">
+            <input type="color" class="rc-color" value="${escapeHtml(cls.color)}" title="Cor da classe ${idx + 1}" />
+            <input type="number" step="any" class="rc-max" value="${escapeHtml(cls.max)}" title="Valor máximo (quebra superior)" />
+            <input type="text" class="rc-label" value="${escapeHtml(cls.label)}" placeholder="Rótulo da legenda" maxlength="80" />
+          </div>
+        `
+      )
+      .join("");
+
+    wrap.querySelectorAll(".raster-class-row").forEach((row) => {
+      const idx = Number(row.dataset.clsIdx);
+      row.querySelector(".rc-color")?.addEventListener("change", (ev) => {
+        currentRasterClasses[idx].color = ev.target.value;
+        applyRasterPreviewOverlay();
+      });
+      row.querySelector(".rc-max")?.addEventListener("change", (ev) => {
+        const val = parseFloat(ev.target.value);
+        if (Number.isFinite(val)) {
+          currentRasterClasses[idx].max = val;
+          if (currentRasterClasses[idx + 1]) currentRasterClasses[idx + 1].min = val;
+          document.getElementById("raster-class-method").value = "manual";
+          applyRasterPreviewOverlay();
+        }
+      });
+      row.querySelector(".rc-label")?.addEventListener("input", (ev) => {
+        currentRasterClasses[idx].label = ev.target.value;
+      });
+    });
+  };
+
+  const applyRasterPreviewOverlay = () => {
+    if (!currentParsedRaster || !window.RasterEngine) return;
+    const method = document.getElementById("raster-class-method")?.value || "equal";
+    const op = (Number(rasterOpEl?.value) || 75) / 100;
+    currentRasterDataUrl = window.RasterEngine.renderRasterToDataUrl(
+      currentParsedRaster,
+      currentRasterClasses,
+      method
+    );
+
+    ensureAtlasPreviewMap();
+    const bounds = getBoundsFromInputs();
+    if (draftRasterPreviewOverlay && atlasPreviewMap?.hasLayer(draftRasterPreviewOverlay)) {
+      atlasPreviewMap.removeLayer(draftRasterPreviewOverlay);
+    }
+    if (atlasPreviewMap && bounds) {
+      draftRasterPreviewOverlay = L.imageOverlay(currentRasterDataUrl, bounds, { opacity: op }).addTo(atlasPreviewMap);
+      atlasPreviewMap.fitBounds(bounds, { padding: [20, 20], maxZoom: 16 });
+    }
+  };
+
+  const recalculateRasterClassesAndPreview = () => {
+    if (!currentParsedRaster || !window.RasterEngine) return;
+    const method = document.getElementById("raster-class-method")?.value || "equal";
+    const numClasses = Number(document.getElementById("raster-num-classes")?.value) || 5;
+    const paletteId = document.getElementById("raster-palette")?.value || "risco";
+    const invert = Boolean(document.getElementById("raster-invert-palette")?.checked);
+
+    if (method !== "manual") {
+      currentRasterClasses = window.RasterEngine.buildClasses(currentParsedRaster, {
+        method,
+        numClasses,
+        paletteId,
+        invert
+      });
+    }
+    renderClassesEditorUI();
+    applyRasterPreviewOverlay();
+  };
+
+  rasterOpEl?.addEventListener("input", () => {
+    if (rasterOpVal) rasterOpVal.textContent = `${rasterOpEl.value}%`;
+    if (draftRasterPreviewOverlay) {
+      draftRasterPreviewOverlay.setOpacity((Number(rasterOpEl.value) || 75) / 100);
+    }
+  });
+
+  ["raster-class-method", "raster-num-classes", "raster-palette", "raster-invert-palette"].forEach((id) => {
+    document.getElementById(id)?.addEventListener("change", recalculateRasterClassesAndPreview);
+  });
+  document.getElementById("btn-raster-reclassify")?.addEventListener("click", recalculateRasterClassesAndPreview);
+
+  document.getElementById("btn-raster-use-preview-bounds")?.addEventListener("click", () => {
+    if (!atlasPreviewMap) return;
+    const b = atlasPreviewMap.getBounds();
+    setBoundsInputs([
+      [b.getSouth(), b.getWest()],
+      [b.getNorth(), b.getEast()]
+    ]);
+    applyRasterPreviewOverlay();
+    showToast("Extensão do raster ajustada à área visível do mapa!");
+  });
+
+  rasterFileEl?.addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    if (!file || !window.RasterEngine) return;
+    if (rasterStatusEl) rasterStatusEl.textContent = "Lendo pixels e projeção do raster...";
+
+    try {
+      const lower = file.name.toLowerCase();
+      const commId = document.getElementById("atlas-comm")?.value || "dois-carneiros";
+      const b = getBoundsForCommunityAdmin(commId);
+      const fallbackBounds = [[b.minLat, b.minLng], [b.maxLat, b.maxLng]];
+
+      currentParsedRaster =
+        lower.endsWith(".tif") || lower.endsWith(".tiff")
+          ? await window.RasterEngine.parseGeoTiffFile(file)
+          : await window.RasterEngine.parseImageRasterFile(file, fallbackBounds);
+
+      if (!currentParsedRaster.bounds) {
+        currentParsedRaster.bounds = fallbackBounds;
+      }
+      setBoundsInputs(currentParsedRaster.bounds);
+
+      if (rasterStatsPill) {
+        rasterStatsPill.textContent =
+          `Min: ${window.RasterEngine.formatNum(currentParsedRaster.min)} • ` +
+          `Max: ${window.RasterEngine.formatNum(currentParsedRaster.max)} • ` +
+          `${currentParsedRaster.origWidth}×${currentParsedRaster.origHeight}px • ${currentParsedRaster.crs}`;
+      }
+      if (rasterStatusEl) {
+        rasterStatusEl.textContent = `Raster "${file.name}" carregado! Ajuste a classificação abaixo e veja na prévia ao lado.`;
+      }
+      const nomeInput = document.getElementById("atlas-nome");
+      if (nomeInput && !nomeInput.value.trim()) {
+        nomeInput.value = file.name.replace(/\.(tif|tiff|png|jpg|jpeg|webp)$/i, "").replace(/[_-]+/g, " ");
+      }
+      rasterBox?.classList.remove("hidden");
+      recalculateRasterClassesAndPreview();
+    } catch (err) {
+      if (rasterStatusEl) rasterStatusEl.textContent = "Erro ao ler raster: " + (err.message || err);
+    }
+  });
+
+  // --- SUBMISSÃO DO LAYER (VETORIAL OU RASTER CLASSIFICADO) ---
   document.getElementById("form-atlas-layer")?.addEventListener("submit", async (e) => {
     e.preventDefault();
     const errEl = document.getElementById("atlas-form-error");
@@ -2462,9 +2663,6 @@ function initAtlasManager() {
     const comunidade_id = document.getElementById("atlas-comm").value || "dois-carneiros";
     const grupo = document.getElementById("atlas-grupo").value;
     const nome = document.getElementById("atlas-nome").value.trim();
-    const cor = document.getElementById("atlas-cor").value || "#e67e22";
-    const opacidade = (Number(document.getElementById("atlas-opacidade").value) || 35) / 100;
-    const kml_url = document.getElementById("atlas-kml-url").value.trim();
     const descricao = document.getElementById("atlas-desc").value.trim();
 
     if (nome.length < 2) {
@@ -2472,28 +2670,76 @@ function initAtlasManager() {
       errEl.classList.remove("hidden");
       return;
     }
-    if (!kml_url && !pendingAtlasGeoJsonText) {
-      errEl.textContent = "Envie um arquivo .kml/.geojson ou informe um link HTTPS.";
-      errEl.classList.remove("hidden");
-      return;
-    }
 
     const submitBtn = document.getElementById("btn-submit-atlas-layer");
     submitBtn.disabled = true;
-    submitBtn.textContent = "Publicando...";
+    submitBtn.textContent = activeAtlasInputMode === "raster" ? "Enviando Raster..." : "Publicando...";
 
-    const payload = {
-      id: "atlas-" + Date.now().toString(36),
-      comunidade_id,
-      nome,
-      grupo,
-      cor,
-      opacidade,
-      kml_url,
-      geojson_inline: pendingAtlasGeoJsonText,
-      descricao,
-      ativo: "SIM"
-    };
+    let payload;
+    if (activeAtlasInputMode === "raster") {
+      if (!currentParsedRaster || !currentRasterDataUrl) {
+        errEl.textContent = "Selecione um arquivo Raster (.tif/.tiff/.png/.jpg) para classificar e publicar.";
+        errEl.classList.remove("hidden");
+        submitBtn.disabled = false;
+        submitBtn.textContent = "Publicar Layer no Atlas Interativo";
+        return;
+      }
+      const method = document.getElementById("raster-class-method")?.value || "equal";
+      const opacidade = (Number(rasterOpEl?.value) || 75) / 100;
+      const bounds = getBoundsFromInputs();
+      const legendMeta = {
+        method,
+        palette: document.getElementById("raster-palette")?.value || "risco",
+        min: currentParsedRaster.min,
+        max: currentParsedRaster.max,
+        classes: method === "original_rgb" ? [] : currentRasterClasses
+      };
+
+      payload = {
+        id: "atlas-r-" + Date.now().toString(36),
+        comunidade_id,
+        nome,
+        grupo,
+        cor: currentRasterClasses[Math.floor(currentRasterClasses.length / 2)]?.color || "#e67e22",
+        opacidade,
+        kml_url: "",
+        geojson_inline: "",
+        descricao,
+        ativo: "SIM",
+        layer_type: "raster",
+        raster_base64: currentRasterDataUrl,
+        raster_url: sessionMode === "local" ? currentRasterDataUrl : "",
+        bounds_json: JSON.stringify(bounds),
+        legend_json: JSON.stringify(legendMeta)
+      };
+    } else {
+      const cor = document.getElementById("atlas-cor").value || "#e67e22";
+      const opacidade = (Number(document.getElementById("atlas-opacidade").value) || 35) / 100;
+      const kml_url = document.getElementById("atlas-kml-url").value.trim();
+      if (!kml_url && !pendingAtlasGeoJsonText) {
+        errEl.textContent = "Envie um arquivo .kml/.geojson ou informe um link HTTPS.";
+        errEl.classList.remove("hidden");
+        submitBtn.disabled = false;
+        submitBtn.textContent = "Publicar Layer no Atlas Interativo";
+        return;
+      }
+      payload = {
+        id: "atlas-" + Date.now().toString(36),
+        comunidade_id,
+        nome,
+        grupo,
+        cor,
+        opacidade,
+        kml_url,
+        geojson_inline: pendingAtlasGeoJsonText,
+        descricao,
+        ativo: "SIM",
+        layer_type: "vector",
+        raster_url: "",
+        bounds_json: "",
+        legend_json: ""
+      };
+    }
 
     try {
       if (sessionMode === "cloud") {
@@ -2504,18 +2750,32 @@ function initAtlasManager() {
         });
         const data = await res.json();
         if (data.status !== "ok") {
-          throw new Error(data.message || "Atualize o Code.gs para v6.1.0 para publicar camadas do Atlas na nuvem.");
+          throw new Error(data.message || "Atualize o Code.gs para v6.2.0 para publicar rasters no Atlas.");
         }
         atlasLayersList = data.atlas_layers || atlasLayersList;
       } else {
-        atlasLayersList.unshift(payload);
+        const localCopy = Object.assign({}, payload);
+        if (localCopy.layer_type === "raster") {
+          localCopy.raster_url = localCopy.raster_base64;
+        }
+        atlasLayersList.unshift(localCopy);
         try { localStorage.setItem(LOCAL_ATLAS_LAYERS_KEY, JSON.stringify(atlasLayersList)); } catch (_) {}
       }
 
       e.target.reset();
       pendingAtlasGeoJsonText = "";
+      currentParsedRaster = null;
+      currentRasterClasses = [];
+      currentRasterDataUrl = "";
+      if (draftRasterPreviewOverlay && atlasPreviewMap?.hasLayer(draftRasterPreviewOverlay)) {
+        atlasPreviewMap.removeLayer(draftRasterPreviewOverlay);
+        draftRasterPreviewOverlay = null;
+      }
+      rasterBox?.classList.add("hidden");
       if (fileStatus) fileStatus.textContent = "";
+      if (rasterStatusEl) rasterStatusEl.textContent = "GeoTIFF em WGS84 ou SIRGAS 2000 / UTM 25S (QGIS) tem coordenadas lidas automaticamente!";
       if (opVal) opVal.textContent = "35%";
+      if (rasterOpVal) rasterOpVal.textContent = "75%";
       renderAtlasLayersAdminList();
       showToast(`Layer "${nome}" publicado no Atlas Interativo!`, 4500);
     } catch (err) {
