@@ -109,6 +109,18 @@
           <option value="dois-carneiros">Dois Carneiros - Jaboatão</option>
         </select>
 
+        <button id="btn-open-new-community" type="button" class="btn btn-primary" title="Cadastrar nova comunidade com KML e métricas">
+          + Comunidade
+        </button>
+
+        <button id="btn-open-csv-import" type="button" class="btn btn-outline" title="Importar CSV de oficinas passadas com geocodificação automática">
+          Importar CSV
+        </button>
+
+        <button id="btn-open-new-point" type="button" class="btn btn-outline" title="Registrar novo ponto com formulário padronizado obrigatório">
+          + Novo Ponto
+        </button>
+
         <button id="btn-save-project" type="button" class="btn btn-success hidden" title="Gravar overrides de status direto em www/app.js">
           Salvar no Projeto (<span id="unsaved-count">0</span>)
         </button>
@@ -256,6 +268,13 @@
             </div>
 
             <div class="chart-block">
+              <h3>Comunidades Cadastradas (Automação)</h3>
+              <ul id="communities-admin-list" class="audit-list">
+                <li>3 comunidades base ativas. Use "+ Comunidade" para adicionar novas.</li>
+              </ul>
+            </div>
+
+            <div class="chart-block">
               <h3>Pesquisadores Cadastrados (Área do Pesquisador)</h3>
               <ul id="researchers-list" class="audit-list">
                 <li>Conecte ao Google Sheets para gerenciar acessos de pesquisadores.</li>
@@ -321,6 +340,243 @@
         </div>
       </section>
     </main>
+  </div>
+
+  <!-- MODAL 1: CADASTRAR NOVA COMUNIDADE (AUTOMATIZADO) -->
+  <div id="modal-new-community" class="admin-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-comm-title">
+    <div class="admin-modal-card">
+      <div class="admin-modal-header">
+        <div>
+          <h2 id="modal-comm-title">Cadastrar Nova Comunidade</h2>
+          <p class="panel-hint">Aparece automaticamente na barra "Rede de Comunidades" do aplicativo público.</p>
+        </div>
+        <button type="button" class="btn btn-sm btn-ghost" data-close-modal="modal-new-community">&times;</button>
+      </div>
+      <form id="form-new-community" class="admin-modal-body">
+        <div class="form-grid-2">
+          <div class="field-group">
+            <label for="comm-nome-curto">Nome da Comunidade *</label>
+            <input id="comm-nome-curto" type="text" placeholder="Ex.: Ibura de Baixo" required maxlength="80" />
+          </div>
+          <div class="field-group">
+            <label for="comm-municipio">Município *</label>
+            <input id="comm-municipio" type="text" placeholder="Ex.: Recife" required maxlength="60" />
+          </div>
+        </div>
+        <div class="form-grid-2">
+          <div class="field-group">
+            <label for="comm-rpa">RPA / Bairro / Referência *</label>
+            <input id="comm-rpa" type="text" placeholder="Ex.: RPA 06 • Cohab" required maxlength="80" />
+          </div>
+          <div class="field-group">
+            <label for="comm-secao">Seção no Aplicativo *</label>
+            <select id="comm-secao" class="select-ctrl" style="width:100%;">
+              <option value="rede">Rede de Comunidades</option>
+              <option value="atlas">Atlas Interativo</option>
+            </select>
+          </div>
+        </div>
+        <div class="field-group">
+          <label for="comm-kml-url">Link do KML / GeoJSON (opcional)</label>
+          <input id="comm-kml-url" type="url" placeholder="https://.../poligono.kml ou data/comunidade.kml" maxlength="500" />
+        </div>
+        <div class="form-grid-3">
+          <div class="field-group">
+            <label for="comm-lat">Latitude Central *</label>
+            <input id="comm-lat" type="number" step="any" placeholder="-8.1150" required />
+          </div>
+          <div class="field-group">
+            <label for="comm-lng">Longitude Central *</label>
+            <input id="comm-lng" type="number" step="any" placeholder="-34.9450" required />
+          </div>
+          <div class="field-group">
+            <label for="comm-zoom">Zoom</label>
+            <input id="comm-zoom" type="number" min="11" max="18" value="15" />
+          </div>
+        </div>
+        <div style="margin:-6px 0 12px;">
+          <button id="btn-comm-use-map-center" type="button" class="btn btn-sm btn-outline">Usar centro atual do mapa</button>
+        </div>
+        <div class="field-group">
+          <label for="comm-pills">Métricas / Selos Territoriais * (separados por vírgula)</label>
+          <input id="comm-pills" type="text" placeholder="Ex.: RPA 06, ~2,1 km², 32.000 hab., VGI Participativo" required maxlength="300" />
+        </div>
+        <div class="field-group">
+          <label for="comm-resumo">Contexto Territorial e Métricas *</label>
+          <textarea id="comm-resumo" rows="3" class="admin-textarea" placeholder="Resumo do território, riscos históricos e dados demográficos para o card Resumo..." required maxlength="1200"></textarea>
+        </div>
+        <div id="comm-form-status" class="auth-error hidden" role="alert"></div>
+        <div class="admin-modal-footer">
+          <button type="button" class="btn btn-ghost" data-close-modal="modal-new-community">Cancelar</button>
+          <button id="btn-submit-community" type="submit" class="btn btn-primary">Salvar Comunidade</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL 2: IMPORTAR CSV DE OFICINAS PASSADAS + GEOCODIFICAÇÃO AUTOMÁTICA -->
+  <div id="modal-csv-import" class="admin-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-csv-title">
+    <div class="admin-modal-card admin-modal-wide">
+      <div class="admin-modal-header">
+        <div>
+          <h2 id="modal-csv-title">Importar CSV de Oficinas Passadas</h2>
+          <p class="panel-hint">Detecta colunas automaticamente e geocodifica endereços via Nominatim dentro da cerca da comunidade.</p>
+        </div>
+        <button type="button" class="btn btn-sm btn-ghost" data-close-modal="modal-csv-import">&times;</button>
+      </div>
+      <div class="admin-modal-body">
+        <div class="form-grid-2">
+          <div class="field-group">
+            <label for="csv-target-community">Comunidade Alvo *</label>
+            <select id="csv-target-community" class="select-ctrl" style="width:100%;"></select>
+          </div>
+          <div class="field-group">
+            <label for="csv-file-input">Arquivo CSV (.csv) *</label>
+            <input id="csv-file-input" type="file" accept=".csv,text/csv" />
+          </div>
+        </div>
+
+        <div id="csv-mapping-box" class="csv-box hidden">
+          <div class="form-grid-3">
+            <div class="field-group">
+              <label for="csv-col-addr">Coluna Endereço *</label>
+              <select id="csv-col-addr" class="select-ctrl" style="width:100%;"></select>
+            </div>
+            <div class="field-group">
+              <label for="csv-col-cat">Coluna Categoria / Tipo</label>
+              <select id="csv-col-cat" class="select-ctrl" style="width:100%;"></select>
+            </div>
+            <div class="field-group">
+              <label for="csv-col-desc">Coluna Descrição / Relato</label>
+              <select id="csv-col-desc" class="select-ctrl" style="width:100%;"></select>
+            </div>
+            <div class="field-group">
+              <label for="csv-col-altura">Coluna Altura / Risco</label>
+              <select id="csv-col-altura" class="select-ctrl" style="width:100%;"></select>
+            </div>
+            <div class="field-group">
+              <label for="csv-col-lat">Latitude (se já tiver)</label>
+              <select id="csv-col-lat" class="select-ctrl" style="width:100%;"></select>
+            </div>
+            <div class="field-group">
+              <label for="csv-col-lng">Longitude (se já tiver)</label>
+              <select id="csv-col-lng" class="select-ctrl" style="width:100%;"></select>
+            </div>
+          </div>
+
+          <label class="check-ctrl" style="margin-bottom:10px;">
+            <input id="csv-auto-geocode" type="checkbox" checked />
+            <span>Geocodificar automaticamente endereços sem coordenadas (Nominatim 1 req/s com trava na cerca)</span>
+          </label>
+
+          <div id="csv-progress-wrap" class="csv-progress-wrap hidden">
+            <div class="bar-meta">
+              <span id="csv-progress-label">Processando...</span>
+              <strong id="csv-progress-pct">0%</strong>
+            </div>
+            <div class="bar-track" style="height:9px;">
+              <div id="csv-progress-bar" class="bar-fill" style="width:0%;background:#e67e22;"></div>
+            </div>
+          </div>
+
+          <div id="csv-preview-summary" class="panel-hint" style="margin:8px 0;"></div>
+          <div class="table-scroll" style="max-height:200px;border:1px solid var(--border);border-radius:10px;">
+            <table class="data-table">
+              <thead>
+                <tr><th>#</th><th>Endereço</th><th>Categoria</th><th>GPS</th></tr>
+              </thead>
+              <tbody id="csv-preview-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div id="csv-form-status" class="auth-error hidden" role="alert"></div>
+        <div class="admin-modal-footer">
+          <button type="button" class="btn btn-ghost" data-close-modal="modal-csv-import">Fechar</button>
+          <button id="btn-csv-process" type="button" class="btn btn-outline hidden">Processar &amp; Geocodificar</button>
+          <button id="btn-csv-commit" type="button" class="btn btn-primary hidden">Salvar Lote na Base</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 3: NOVO PONTO PADRONIZADO (FORMULÁRIO OBRIGATÓRIO) -->
+  <div id="modal-new-point" class="admin-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-point-title">
+    <div class="admin-modal-card">
+      <div class="admin-modal-header">
+        <div>
+          <h2 id="modal-point-title">Registrar Novo Ponto (Padronizado)</h2>
+          <p class="panel-hint">Todos os campos obrigatórios garantem o padrão científico da coleta.</p>
+        </div>
+        <button type="button" class="btn btn-sm btn-ghost" data-close-modal="modal-new-point">&times;</button>
+      </div>
+      <form id="form-new-point" class="admin-modal-body">
+        <div class="form-grid-2">
+          <div class="field-group">
+            <label for="pt-comunidade">Comunidade *</label>
+            <select id="pt-comunidade" class="select-ctrl" style="width:100%;" required></select>
+          </div>
+          <div class="field-group">
+            <label for="pt-categoria">Categoria / Camada *</label>
+            <select id="pt-categoria" class="select-ctrl" style="width:100%;" required>
+              <option value="">Selecione...</option>
+              <option value="Inundação">Inundação</option>
+              <option value="Alagamento">Alagamento</option>
+              <option value="Deslizamento">Deslizamento</option>
+              <option value="Problemas/Riscos">Problemas/Riscos</option>
+              <option value="Potencialidades">Potencialidades</option>
+              <option value="Demandas">Demandas</option>
+              <option value="Outro">Outro</option>
+            </select>
+          </div>
+        </div>
+        <div id="pt-altura-group" class="field-group hidden">
+          <label for="pt-altura">Altura máxima da água * (obrigatório para Inundação/Alagamento)</label>
+          <select id="pt-altura" class="select-ctrl" style="width:100%;">
+            <option value="">Selecione o nível...</option>
+            <option value="Alta: Na cintura ou acima (Mais de 80 cm)">Alta: Na cintura ou acima (&gt; 80 cm)</option>
+            <option value="Média: No joelho (cerca de 40/50 cm)">Média: No joelho (40–50 cm)</option>
+            <option value="Baixa: Até o tornozelo/canela (abaixo de 20cm)">Baixa: Até o tornozelo/canela (&lt; 20 cm)</option>
+          </select>
+        </div>
+        <div class="field-group">
+          <label for="pt-endereco">Endereço / Ponto de Referência *</label>
+          <input id="pt-endereco" type="text" placeholder="Ex.: Rua Córrego da Areia, próx. à UPA" required minlength="3" maxlength="260" />
+        </div>
+        <div class="field-group">
+          <label for="pt-descricao">Descrição Padronizada da Ocorrência *</label>
+          <textarea id="pt-descricao" rows="3" class="admin-textarea" placeholder="Descreva impacto, recorrência e gravidade observada..." required minlength="5" maxlength="1000"></textarea>
+        </div>
+        <div class="form-grid-3">
+          <div class="field-group">
+            <label for="pt-lat">Latitude *</label>
+            <input id="pt-lat" type="number" step="any" placeholder="-8.0055" required />
+          </div>
+          <div class="field-group">
+            <label for="pt-lng">Longitude *</label>
+            <input id="pt-lng" type="number" step="any" placeholder="-34.9285" required />
+          </div>
+          <div class="field-group">
+            <label for="pt-status">Status do Ciclo *</label>
+            <select id="pt-status" class="select-ctrl" style="width:100%;" required>
+              <option value="Registrado">Registrado</option>
+              <option value="Confirmado">Confirmado</option>
+              <option value="Encaminhado">Encaminhado</option>
+              <option value="Resolvido">Resolvido</option>
+            </select>
+          </div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin:-6px 0 12px;">
+          <button id="btn-pt-use-map-center" type="button" class="btn btn-sm btn-outline">Usar centro do mapa</button>
+          <button id="btn-pt-geocode-addr" type="button" class="btn btn-sm btn-outline">Geocodificar endereço</button>
+        </div>
+        <div id="pt-form-status" class="auth-error hidden" role="alert"></div>
+        <div class="admin-modal-footer">
+          <button type="button" class="btn btn-ghost" data-close-modal="modal-new-point">Cancelar</button>
+          <button id="btn-submit-new-point" type="submit" class="btn btn-primary">Salvar Ponto</button>
+        </div>
+      </form>
+    </div>
   </div>
 
   <div id="admin-toast" class="admin-toast hidden" role="status" aria-live="polite"></div>

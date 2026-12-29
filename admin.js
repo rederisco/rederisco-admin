@@ -66,9 +66,52 @@ let draftCoordMarker = null;
 let draftCoordLatLng = null;
 let toastTimer = null;
 
+const LOCAL_COMMUNITIES_KEY = "rederisco_admin_custom_communities";
+let dynamicCommunities = [];
+let parsedCsvHeaders = [];
+let parsedCsvRows = [];
+let processedCsvPoints = [];
+let csvGeocodeCancelled = false;
+
+function getAllCommunitiesMeta() {
+  const map = new Map();
+  COMMUNITIES_META.forEach((c) => {
+    map.set(c.id, Object.assign({ builtin: true, secao: c.id === "dois-carneiros" ? "atlas" : "rede", ativo: "SIM" }, c));
+  });
+  dynamicCommunities.forEach((d) => {
+    if (!d || !d.id) return;
+    const lat = Number(d.center_lat);
+    const lng = Number(d.center_lng);
+    map.set(d.id, {
+      id: d.id,
+      name: d.nome || `${d.nome_curto} - ${d.municipio}`,
+      shortName: d.nome_curto || d.nome,
+      municipio: d.municipio || "",
+      rpa: d.rpa_bairro || "",
+      secao: d.secao || "rede",
+      datasetUrl: "",
+      kmlUrl: d.kml_url || "",
+      center: [Number.isFinite(lat) ? lat : -8.06, Number.isFinite(lng) ? lng : -34.93],
+      zoom: Number(d.zoom) || 15,
+      bounds: {
+        minLat: Number.isFinite(Number(d.min_lat)) ? Number(d.min_lat) : (Number.isFinite(lat) ? lat - 0.025 : -8.18),
+        maxLat: Number.isFinite(Number(d.max_lat)) ? Number(d.max_lat) : (Number.isFinite(lat) ? lat + 0.025 : -7.95),
+        minLng: Number.isFinite(Number(d.min_lng)) ? Number(d.min_lng) : (Number.isFinite(lng) ? lng - 0.025 : -35.03),
+        maxLng: Number.isFinite(Number(d.max_lng)) ? Number(d.max_lng) : (Number.isFinite(lng) ? lng + 0.025 : -34.86)
+      },
+      pills: d.metricas_pills || "",
+      resumo: d.resumo_texto || "",
+      ativo: d.ativo || "SIM",
+      builtin: false
+    });
+  });
+  return Array.from(map.values());
+}
+
 document.addEventListener("DOMContentLoaded", () => {
   initAuthGate();
   initDashboardControls();
+  initAutomationModals();
   tryRestoreSession();
 });
 
@@ -232,9 +275,13 @@ async function loadAllData() {
       allPoints = (payload.data || []).map((pt, idx) => normalizePoint(pt, inferCommunityId(pt.comunidade), idx));
       auditEntries = payload.audit_log || [];
       researchersList = payload.pesquisadores || [];
+      dynamicCommunities = Array.isArray(payload.comunidades) ? payload.comunidades : [];
       backupInfo = payload.backup_info || backupInfo;
+      syncCommunitySelects();
+      renderCommunitiesAdminList();
       renderBackupStatus();
       renderResearchersAdminList();
+      loadAllKmlBoundaries();
       document
         .getElementById("cloud-empty-banner")
         ?.classList.toggle("hidden", allPoints.length > 0);
@@ -269,21 +316,40 @@ async function loadAllData() {
     })
   );
 
+  try {
+    const rawLocalComms = localStorage.getItem(LOCAL_COMMUNITIES_KEY);
+    dynamicCommunities = rawLocalComms ? JSON.parse(rawLocalComms) : [];
+  } catch (_) {
+    dynamicCommunities = [];
+  }
+  syncCommunitySelects();
+  renderCommunitiesAdminList();
+
   allPoints = responses.flat();
   updateUnsavedButton();
 }
 
 function inferCommunityId(name) {
-  const s = String(name || "").toLowerCase();
+  const s = String(name || "").toLowerCase().trim();
   if (s.includes("jardim") || s.includes("uchoa") || s.includes("uchôa")) return "jardim-uchoa";
   if (s.includes("dois") || s.includes("carneiros") || s.includes("jaboatao") || s.includes("jaboatão")) {
     return "dois-carneiros";
   }
-  return "nova-descoberta";
+  if (s.includes("nova") && s.includes("descoberta")) return "nova-descoberta";
+  const allComms = getAllCommunitiesMeta();
+  const match = allComms.find(
+    (c) =>
+      c.id.toLowerCase() === s ||
+      c.name.toLowerCase() === s ||
+      c.shortName.toLowerCase() === s ||
+      (c.shortName && s.includes(c.shortName.toLowerCase()))
+  );
+  return match ? match.id : "nova-descoberta";
 }
 
 function normalizePoint(pt, communityId, idx) {
-  const comm = COMMUNITIES_META.find((c) => c.id === communityId) || COMMUNITIES_META[0];
+  const allComms = getAllCommunitiesMeta();
+  const comm = allComms.find((c) => c.id === communityId) || allComms[0];
   const lat = parseFloat(pt.latitude);
   const lng = parseFloat(pt.longitude);
   const id = String(pt.id || `${communityId}-${idx + 1}`);
@@ -351,11 +417,20 @@ function initAdminMap() {
 }
 
 async function loadAllKmlBoundaries() {
-  for (const c of COMMUNITIES_META) {
+  if (!boundaryGroup) return;
+  boundaryGroup.clearLayers();
+  const allComms = getAllCommunitiesMeta();
+  for (const c of allComms) {
+    if (!c.kmlUrl) continue;
     try {
       const res = await fetch(c.kmlUrl);
       if (!res.ok) continue;
       const text = await res.text();
+      if (text.trim().startsWith("{")) {
+        const gj = JSON.parse(text);
+        L.geoJSON(gj, { style: { color: "#ef4444", weight: 2.5, fill: false }, interactive: false }).addTo(boundaryGroup);
+        continue;
+      }
       const xml = new DOMParser().parseFromString(text, "text/xml");
       const coordsNodes = xml.getElementsByTagName("coordinates");
       for (let i = 0; i < coordsNodes.length; i++) {
@@ -451,8 +526,8 @@ function initDashboardControls() {
     renderAll();
     const sel = document.getElementById("filter-community").value;
     if (sel !== "all" && adminMap) {
-      const comm = COMMUNITIES_META.find((c) => c.id === sel);
-      if (comm) adminMap.flyTo(comm.center, 15, { duration: 0.5 });
+      const comm = getAllCommunitiesMeta().find((c) => c.id === sel);
+      if (comm) adminMap.flyTo(comm.center, comm.zoom || 15, { duration: 0.5 });
     } else if (adminMap) {
       adminMap.flyTo([-8.075, -34.948], 12, { duration: 0.5 });
     }
@@ -617,7 +692,7 @@ function renderKpisAndAnalytics() {
   // Barras: Comunidades
   renderBars(
     "chart-communities",
-    COMMUNITIES_META.map((c) => {
+    getAllCommunitiesMeta().map((c) => {
       const count = allPoints.filter((p) => p._communityId === c.id).length;
       return { label: c.shortName, count, total: allPoints.length || 1, color: "#e67e22" };
     })
@@ -1414,4 +1489,658 @@ function renderResearchersAdminList() {
       }
     });
   });
+}
+
+
+// ============================================================================
+// AUTOMAÇÃO: CADASTRAR COMUNIDADES, IMPORTAR CSV (GEOCODIFICAÇÃO) E NOVO PONTO
+// ============================================================================
+const BUILTIN_BOUNDS_ADMIN = {
+  "nova-descoberta": { minLat: -8.020, maxLat: -7.980, minLng: -34.945, maxLng: -34.905 },
+  "jardim-uchoa":    { minLat: -8.105, maxLat: -8.070, minLng: -34.955, maxLng: -34.920 },
+  "dois-carneiros":  { minLat: -8.148, maxLat: -8.088, minLng: -34.995, maxLng: -34.930 }
+};
+
+function getBoundsForCommunityAdmin(commId) {
+  if (BUILTIN_BOUNDS_ADMIN[commId]) return BUILTIN_BOUNDS_ADMIN[commId];
+  const comm = getAllCommunitiesMeta().find((c) => c.id === commId);
+  if (comm && comm.bounds) return comm.bounds;
+  if (comm && Array.isArray(comm.center)) {
+    return {
+      minLat: comm.center[0] - 0.025,
+      maxLat: comm.center[0] + 0.025,
+      minLng: comm.center[1] - 0.025,
+      maxLng: comm.center[1] + 0.025
+    };
+  }
+  return { minLat: -8.25, maxLat: -7.90, minLng: -35.10, maxLng: -34.80 };
+}
+
+function isInsideBoundsAdmin(lat, lng, bounds) {
+  return (
+    Number.isFinite(lat) &&
+    Number.isFinite(lng) &&
+    lat >= bounds.minLat &&
+    lat <= bounds.maxLat &&
+    lng >= bounds.minLng &&
+    lng <= bounds.maxLng
+  );
+}
+
+function syncCommunitySelects() {
+  const comms = getAllCommunitiesMeta();
+  const filterSel = document.getElementById("filter-community");
+  if (filterSel) {
+    const prev = filterSel.value || "all";
+    filterSel.innerHTML = `<option value="all">Todas as comunidades (${comms.length})</option>`;
+    comms.forEach((c) => {
+      const opt = document.createElement("option");
+      opt.value = c.id;
+      opt.textContent = c.name;
+      filterSel.appendChild(opt);
+    });
+    if (prev !== "all" && comms.some((c) => c.id === prev)) filterSel.value = prev;
+  }
+
+  ["csv-target-community", "pt-comunidade"].forEach((id) => {
+    const sel = document.getElementById(id);
+    if (!sel) return;
+    const prev = sel.value;
+    sel.innerHTML = "";
+    comms.forEach((c) => {
+      const opt = document.createElement("option");
+      opt.value = c.id;
+      opt.textContent = c.name;
+      sel.appendChild(opt);
+    });
+    if (prev && comms.some((c) => c.id === prev)) sel.value = prev;
+  });
+}
+
+function renderCommunitiesAdminList() {
+  const ul = document.getElementById("communities-admin-list");
+  if (!ul) return;
+  const all = getAllCommunitiesMeta();
+  ul.innerHTML = all
+    .map((c) => {
+      const tag = c.secao === "atlas" ? "Atlas Interativo" : "Rede de Comunidades";
+      const isAtivo = String(c.ativo || "SIM").toUpperCase() === "SIM";
+      const actions = c.builtin
+        ? `<span class="confirm-pill" style="font-size:0.68rem;">Base</span>`
+        : `<button type="button" class="btn btn-sm ${isAtivo ? "btn-ghost" : "btn-primary"} btn-toggle-comm" data-id="${escapeHtml(c.id)}" data-next="${isAtivo ? "NAO" : "SIM"}">${isAtivo ? "Desativar" : "Ativar"}</button>`;
+      return `
+        <li class="priority-item">
+          <div style="min-width:0;">
+            <strong>${escapeHtml(c.shortName)}</strong>
+            <span style="display:block;font-size:0.7rem;color:#94a3b8;">${escapeHtml(tag)}${c.kmlUrl ? " • KML ✓" : ""}</span>
+          </div>
+          ${actions}
+        </li>
+      `;
+    })
+    .join("");
+
+  ul.querySelectorAll(".btn-toggle-comm").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const id = btn.dataset.id;
+      const next = btn.dataset.next;
+      if (sessionMode === "cloud") {
+        try {
+          const res = await fetch(cloudConfig.url, {
+            method: "POST",
+            headers: { "Content-Type": "text/plain;charset=utf-8" },
+            body: JSON.stringify({ action: "admin_toggle_community", admin_token: cloudConfig.token, id, ativo: next })
+          });
+          const data = await res.json();
+          if (data.status !== "ok") throw new Error(data.message || "Falha ao atualizar comunidade.");
+          dynamicCommunities = data.comunidades || dynamicCommunities;
+        } catch (err) {
+          showToast("Erro: " + err.message, 5000);
+          return;
+        }
+      } else {
+        const target = dynamicCommunities.find((x) => x.id === id);
+        if (target) target.ativo = next;
+        try { localStorage.setItem(LOCAL_COMMUNITIES_KEY, JSON.stringify(dynamicCommunities)); } catch (_) {}
+      }
+      syncCommunitySelects();
+      renderCommunitiesAdminList();
+      showToast(`Comunidade ${next === "SIM" ? "ativada" : "desativada"}!`);
+    });
+  });
+}
+
+function initAutomationModals() {
+  // Fechamento genérico de modais
+  document.querySelectorAll("[data-close-modal]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const modalId = btn.dataset.closeModal;
+      if (modalId === "modal-csv-import") csvGeocodeCancelled = true;
+      document.getElementById(modalId)?.classList.add("hidden");
+    });
+  });
+
+  // 1. MODAL CADASTRAR NOVA COMUNIDADE
+  document.getElementById("btn-open-new-community")?.addEventListener("click", () => {
+    document.getElementById("comm-form-status")?.classList.add("hidden");
+    document.getElementById("modal-new-community")?.classList.remove("hidden");
+  });
+
+  document.getElementById("btn-comm-use-map-center")?.addEventListener("click", () => {
+    if (!adminMap) return;
+    const center = adminMap.getCenter();
+    document.getElementById("comm-lat").value = center.lat.toFixed(5);
+    document.getElementById("comm-lng").value = center.lng.toFixed(5);
+    document.getElementById("comm-zoom").value = Math.min(18, Math.max(12, adminMap.getZoom()));
+    showToast("Coordenadas centrais capturadas do mapa!");
+  });
+
+  document.getElementById("form-new-community")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const errEl = document.getElementById("comm-form-status");
+    errEl?.classList.add("hidden");
+
+    const nomeCurto = document.getElementById("comm-nome-curto").value.trim();
+    const municipio = document.getElementById("comm-municipio").value.trim();
+    const rpa = document.getElementById("comm-rpa").value.trim();
+    const secao = document.getElementById("comm-secao").value;
+    const kmlUrl = document.getElementById("comm-kml-url").value.trim();
+    const lat = parseFloat(document.getElementById("comm-lat").value);
+    const lng = parseFloat(document.getElementById("comm-lng").value);
+    const zoom = parseInt(document.getElementById("comm-zoom").value, 10) || 15;
+    const pills = document.getElementById("comm-pills").value.trim();
+    const resumo = document.getElementById("comm-resumo").value.trim();
+
+    if (nomeCurto.length < 2 || municipio.length < 2 || !rpa || !pills || resumo.length < 10 || !Number.isFinite(lat) || !Number.isFinite(lng)) {
+      errEl.textContent = "Preencha todos os campos obrigatórios (nome, município, RPA, coordenadas, métricas e resumo).";
+      errEl.classList.remove("hidden");
+      return;
+    }
+
+    const slug = nomeCurto
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "");
+
+    const payload = {
+      id: slug,
+      nome: `${nomeCurto} - ${municipio}`,
+      nome_curto: nomeCurto,
+      municipio,
+      rpa_bairro: rpa,
+      secao,
+      center_lat: lat,
+      center_lng: lng,
+      zoom,
+      min_lat: Number((lat - 0.022).toFixed(5)),
+      max_lat: Number((lat + 0.022).toFixed(5)),
+      min_lng: Number((lng - 0.022).toFixed(5)),
+      max_lng: Number((lng + 0.022).toFixed(5)),
+      kml_url: kmlUrl,
+      metricas_pills: pills,
+      resumo_texto: resumo,
+      ativo: "SIM"
+    };
+
+    const submitBtn = document.getElementById("btn-submit-community");
+    submitBtn.disabled = true;
+    submitBtn.textContent = "Salvando...";
+
+    try {
+      if (sessionMode === "cloud") {
+        const res = await fetch(cloudConfig.url, {
+          method: "POST",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify(Object.assign({ action: "admin_save_community", admin_token: cloudConfig.token }, payload))
+        });
+        const data = await res.json();
+        if (data.status !== "ok") throw new Error(data.message || "Atualize o Code.gs para salvar comunidades na nuvem.");
+        dynamicCommunities = data.comunidades || dynamicCommunities;
+      } else {
+        const idx = dynamicCommunities.findIndex((c) => c.id === payload.id);
+        if (idx >= 0) dynamicCommunities[idx] = payload;
+        else dynamicCommunities.push(payload);
+        try { localStorage.setItem(LOCAL_COMMUNITIES_KEY, JSON.stringify(dynamicCommunities)); } catch (_) {}
+      }
+
+      e.target.reset();
+      document.getElementById("modal-new-community")?.classList.add("hidden");
+      syncCommunitySelects();
+      renderCommunitiesAdminList();
+      loadAllKmlBoundaries();
+      renderAll();
+      showToast(`Comunidade "${nomeCurto}" cadastrada com sucesso!`, 4500);
+    } catch (err) {
+      errEl.textContent = err.message || "Erro ao cadastrar comunidade.";
+      errEl.classList.remove("hidden");
+    } finally {
+      submitBtn.disabled = false;
+      submitBtn.textContent = "Salvar Comunidade";
+    }
+  });
+
+  // 2. MODAL IMPORTAR CSV DE OFICINAS PASSADAS (GEOCODIFICAÇÃO AUTOMÁTICA)
+  document.getElementById("btn-open-csv-import")?.addEventListener("click", () => {
+    syncCommunitySelects();
+    document.getElementById("csv-form-status")?.classList.add("hidden");
+    document.getElementById("modal-csv-import")?.classList.remove("hidden");
+  });
+
+  document.getElementById("csv-file-input")?.addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const text = await file.text();
+    const { headers, rows } = parseCsvFlexible(text);
+    if (!headers.length || !rows.length) {
+      const errEl = document.getElementById("csv-form-status");
+      errEl.textContent = "CSV vazio ou formato inválido.";
+      errEl.classList.remove("hidden");
+      return;
+    }
+    parsedCsvHeaders = headers;
+    parsedCsvRows = rows;
+    processedCsvPoints = [];
+    populateCsvColumnSelectors(headers);
+    document.getElementById("csv-mapping-box")?.classList.remove("hidden");
+    document.getElementById("btn-csv-process")?.classList.remove("hidden");
+    document.getElementById("btn-csv-commit")?.classList.add("hidden");
+    document.getElementById("csv-progress-wrap")?.classList.add("hidden");
+    document.getElementById("csv-preview-summary").textContent =
+      `${rows.length} linha(s) detectada(s) em "${file.name}". Confira o mapeamento e clique em "Processar & Geocodificar".`;
+    document.getElementById("csv-preview-tbody").innerHTML = "";
+  });
+
+  document.getElementById("btn-csv-process")?.addEventListener("click", processAndGeocodeCsvRows);
+  document.getElementById("btn-csv-commit")?.addEventListener("click", commitProcessedCsvPoints);
+
+  // 3. MODAL NOVO PONTO PADRONIZADO (FORMULÁRIO OBRIGATÓRIO)
+  const ptCatSel = document.getElementById("pt-categoria");
+  const ptAltGroup = document.getElementById("pt-altura-group");
+  const ptAltSel = document.getElementById("pt-altura");
+
+  document.getElementById("btn-open-new-point")?.addEventListener("click", () => {
+    syncCommunitySelects();
+    document.getElementById("pt-form-status")?.classList.add("hidden");
+    if (adminMap) {
+      const c = adminMap.getCenter();
+      document.getElementById("pt-lat").value = c.lat.toFixed(6);
+      document.getElementById("pt-lng").value = c.lng.toFixed(6);
+    }
+    document.getElementById("modal-new-point")?.classList.remove("hidden");
+  });
+
+  ptCatSel?.addEventListener("change", () => {
+    const isFlood = ptCatSel.value === "Inundação" || ptCatSel.value === "Alagamento";
+    ptAltGroup?.classList.toggle("hidden", !isFlood);
+    if (ptAltSel) ptAltSel.required = isFlood;
+    if (!isFlood && ptAltSel) ptAltSel.value = "";
+  });
+
+  document.getElementById("btn-pt-use-map-center")?.addEventListener("click", () => {
+    if (!adminMap) return;
+    const c = adminMap.getCenter();
+    document.getElementById("pt-lat").value = c.lat.toFixed(6);
+    document.getElementById("pt-lng").value = c.lng.toFixed(6);
+    showToast("Coordenadas capturadas do centro do mapa!");
+  });
+
+  document.getElementById("btn-pt-geocode-addr")?.addEventListener("click", async () => {
+    const addr = document.getElementById("pt-endereco").value.trim();
+    const commId = document.getElementById("pt-comunidade").value;
+    if (addr.length < 3) {
+      showToast("Digite o endereço antes de geocodificar.");
+      return;
+    }
+    showToast("Geocodificando endereço via Nominatim...", 2500);
+    const hit = await geocodeSingleAddressNominatim(addr, commId);
+    if (hit) {
+      document.getElementById("pt-lat").value = hit.lat.toFixed(6);
+      document.getElementById("pt-lng").value = hit.lng.toFixed(6);
+      showToast("Endereço geocodificado dentro da cerca da comunidade!");
+    } else {
+      showToast("Não encontrado dentro da cerca. Posicione o mapa e use 'Usar centro do mapa'.", 4500);
+    }
+  });
+
+  document.getElementById("form-new-point")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const errEl = document.getElementById("pt-form-status");
+    errEl?.classList.add("hidden");
+
+    const commId = document.getElementById("pt-comunidade").value;
+    const commObj = getAllCommunitiesMeta().find((c) => c.id === commId);
+    const categoria = ptCatSel.value.trim();
+    const altura = ptAltSel.value.trim();
+    const endereco = document.getElementById("pt-endereco").value.trim();
+    const descricao = document.getElementById("pt-descricao").value.trim();
+    const lat = parseFloat(document.getElementById("pt-lat").value);
+    const lng = parseFloat(document.getElementById("pt-lng").value);
+    const statusCiclo = document.getElementById("pt-status").value;
+
+    if (!commObj || !categoria || endereco.length < 3 || descricao.length < 5 || !Number.isFinite(lat) || !Number.isFinite(lng)) {
+      errEl.textContent = "Todos os campos obrigatórios devem ser preenchidos corretamente.";
+      errEl.classList.remove("hidden");
+      return;
+    }
+    if ((categoria === "Inundação" || categoria === "Alagamento") && !altura) {
+      errEl.textContent = "Selecione a altura máxima da água para Inundação/Alagamento.";
+      errEl.classList.remove("hidden");
+      return;
+    }
+
+    const submitBtn = document.getElementById("btn-submit-new-point");
+    submitBtn.disabled = true;
+    submitBtn.textContent = "Salvando...";
+
+    try {
+      let newId = "adm-" + Date.now();
+      if (sessionMode === "cloud") {
+        const res = await fetch(cloudConfig.url, {
+          method: "POST",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify({
+            action: "admin_create_point",
+            admin_token: cloudConfig.token,
+            comunidade: commObj.name,
+            categoria,
+            altura_agua: altura,
+            endereco,
+            descricao,
+            latitude: lat,
+            longitude: lng,
+            status_ciclo: statusCiclo
+          })
+        });
+        const data = await res.json();
+        if (data.status !== "ok") throw new Error(data.message || "Falha ao gravar ponto.");
+        newId = data.id || newId;
+        await loadAllData();
+      } else {
+        allPoints.unshift(
+          normalizePoint(
+            {
+              id: newId,
+              data_hora: new Date().toISOString(),
+              comunidade: commObj.name,
+              categoria,
+              altura_agua: altura,
+              endereco,
+              descricao,
+              latitude: lat,
+              longitude: lng,
+              geo_status: "VALIDADO_ADMIN",
+              status_ciclo: statusCiclo
+            },
+            commObj.id,
+            0
+          )
+        );
+      }
+
+      e.target.reset();
+      ptAltGroup?.classList.add("hidden");
+      document.getElementById("modal-new-point")?.classList.add("hidden");
+      renderAll();
+      showToast(`Ponto "${endereco}" registrado com sucesso!`);
+    } catch (err) {
+      errEl.textContent = err.message || "Erro ao salvar ponto.";
+      errEl.classList.remove("hidden");
+    } finally {
+      submitBtn.disabled = false;
+      submitBtn.textContent = "Salvar Ponto";
+    }
+  });
+}
+
+function parseCsvFlexible(rawText) {
+  const clean = String(rawText || "").replace(/^\uFEFF/, "").trim();
+  if (!clean) return { headers: [], rows: [] };
+  const firstLine = clean.split(/\r?\n/)[0] || "";
+  const delimiter = (firstLine.match(/;/g) || []).length > (firstLine.match(/,/g) || []).length ? ";" : ",";
+
+  const rows = [];
+  let currentRow = [];
+  let field = "";
+  let inQuotes = false;
+
+  for (let i = 0; i < clean.length; i++) {
+    const ch = clean[i];
+    const next = clean[i + 1];
+    if (inQuotes) {
+      if (ch === '"' && next === '"') {
+        field += '"';
+        i++;
+      } else if (ch === '"') {
+        inQuotes = false;
+      } else {
+        field += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === delimiter) {
+      currentRow.push(field.trim());
+      field = "";
+    } else if (ch === "\n" || ch === "\r") {
+      if (ch === "\r" && next === "\n") i++;
+      currentRow.push(field.trim());
+      if (currentRow.some((c) => c !== "")) rows.push(currentRow);
+      currentRow = [];
+      field = "";
+    } else {
+      field += ch;
+    }
+  }
+  currentRow.push(field.trim());
+  if (currentRow.some((c) => c !== "")) rows.push(currentRow);
+
+  const headers = rows.shift() || [];
+  return { headers, rows };
+}
+
+function populateCsvColumnSelectors(headers) {
+  const matchIdx = (patterns) => {
+    for (let i = 0; i < headers.length; i++) {
+      const h = headers[i].normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+      if (patterns.some((p) => h.includes(p))) return String(i);
+    }
+    return "";
+  };
+
+  const configs = [
+    { id: "csv-col-addr", guess: matchIdx(["enderec", "rua", "local", "logradouro", "referenc"]) },
+    { id: "csv-col-cat", guess: matchIdx(["categ", "tipo", "camada", "apontamento"]) },
+    { id: "csv-col-desc", guess: matchIdx(["descric", "relato", "observa", "problema", "demanda", "impacto"]) },
+    { id: "csv-col-altura", guess: matchIdx(["altura", "nivel", "risco", "grau"]) },
+    { id: "csv-col-lat", guess: matchIdx(["latitude", "lat"]) },
+    { id: "csv-col-lng", guess: matchIdx(["longitude", "lng", "lon"]) }
+  ];
+
+  configs.forEach(({ id, guess }) => {
+    const sel = document.getElementById(id);
+    if (!sel) return;
+    sel.innerHTML = '<option value="">-- Não usar --</option>';
+    headers.forEach((h, i) => {
+      const opt = document.createElement("option");
+      opt.value = String(i);
+      opt.textContent = h || `Coluna ${i + 1}`;
+      sel.appendChild(opt);
+    });
+    if (guess !== "") sel.value = guess;
+  });
+}
+
+async function geocodeSingleAddressNominatim(rawAddress, commId) {
+  const comm = getAllCommunitiesMeta().find((c) => c.id === commId);
+  const bounds = getBoundsForCommunityAdmin(commId);
+  const cityHint = comm ? `${comm.shortName}, ${comm.municipio || "Recife"}, PE, Brasil` : "Recife, PE, Brasil";
+  const query = rawAddress.toLowerCase().includes("recife") || rawAddress.toLowerCase().includes("jaboatao") || rawAddress.toLowerCase().includes("jaboatão")
+    ? `${rawAddress}, PE, Brasil`
+    : `${rawAddress}, ${cityHint}`;
+
+  const viewbox = `${bounds.minLng},${bounds.maxLat},${bounds.maxLng},${bounds.minLat}`;
+  const url = `https://nominatim.openstreetmap.org/search?format=json&limit=3&countrycodes=br&bounded=1&viewbox=${encodeURIComponent(viewbox)}&q=${encodeURIComponent(query)}`;
+
+  try {
+    const res = await fetch(url, { headers: { Accept: "application/json" } });
+    if (!res.ok) return null;
+    const list = await res.json();
+    if (Array.isArray(list)) {
+      for (const hit of list) {
+        const lat = parseFloat(hit.lat);
+        const lng = parseFloat(hit.lon);
+        if (isInsideBoundsAdmin(lat, lng, bounds)) {
+          return { lat, lng };
+        }
+      }
+    }
+  } catch (_) {}
+  return null;
+}
+
+async function processAndGeocodeCsvRows() {
+  const commId = document.getElementById("csv-target-community").value;
+  const comm = getAllCommunitiesMeta().find((c) => c.id === commId);
+  const bounds = getBoundsForCommunityAdmin(commId);
+  const colAddr = document.getElementById("csv-col-addr").value;
+  const colCat = document.getElementById("csv-col-cat").value;
+  const colDesc = document.getElementById("csv-col-desc").value;
+  const colAltura = document.getElementById("csv-col-altura").value;
+  const colLat = document.getElementById("csv-col-lat").value;
+  const colLng = document.getElementById("csv-col-lng").value;
+  const autoGeocode = document.getElementById("csv-auto-geocode").checked;
+
+  const errEl = document.getElementById("csv-form-status");
+  errEl?.classList.add("hidden");
+  if (colAddr === "" && (colLat === "" || colLng === "")) {
+    errEl.textContent = "Selecione pelo menos a coluna de Endereço (ou Latitude e Longitude).";
+    errEl.classList.remove("hidden");
+    return;
+  }
+
+  csvGeocodeCancelled = false;
+  processedCsvPoints = [];
+  const btnProcess = document.getElementById("btn-csv-process");
+  const btnCommit = document.getElementById("btn-csv-commit");
+  const progWrap = document.getElementById("csv-progress-wrap");
+  const progBar = document.getElementById("csv-progress-bar");
+  const progLabel = document.getElementById("csv-progress-label");
+  const progPct = document.getElementById("csv-progress-pct");
+  const tbody = document.getElementById("csv-preview-tbody");
+
+  btnProcess.disabled = true;
+  btnCommit.classList.add("hidden");
+  progWrap.classList.remove("hidden");
+  tbody.innerHTML = "";
+
+  let validCount = 0;
+  let manualCount = 0;
+
+  for (let i = 0; i < parsedCsvRows.length; i++) {
+    if (csvGeocodeCancelled) break;
+    const row = parsedCsvRows[i];
+    const addr = colAddr !== "" ? String(row[Number(colAddr)] || "").trim() : "";
+    const cat = colCat !== "" ? String(row[Number(colCat)] || "").trim() : "Problemas/Riscos";
+    const desc = colDesc !== "" ? String(row[Number(colDesc)] || "").trim() : addr;
+    const altura = colAltura !== "" ? String(row[Number(colAltura)] || "").trim() : "";
+
+    let lat = colLat !== "" ? parseFloat(String(row[Number(colLat)] || "").replace(",", ".")) : NaN;
+    let lng = colLng !== "" ? parseFloat(String(row[Number(colLng)] || "").replace(",", ".")) : NaN;
+    let geoStatus = "REVISAO_MANUAL";
+
+    if (isInsideBoundsAdmin(lat, lng, bounds)) {
+      geoStatus = "VALIDADO_AUTO";
+    } else {
+      lat = NaN;
+      lng = NaN;
+      if (autoGeocode && addr.length >= 3) {
+        progLabel.textContent = `Geocodificando ${i + 1}/${parsedCsvRows.length}: ${addr.slice(0, 42)}...`;
+        const hit = await geocodeSingleAddressNominatim(addr, commId);
+        if (hit) {
+          lat = hit.lat;
+          lng = hit.lng;
+          geoStatus = "VALIDADO_AUTO";
+        }
+        // Intervalo respeitoso Nominatim (1.05s)
+        await new Promise((r) => setTimeout(r, 1050));
+      }
+    }
+
+    if (Number.isFinite(lat) && Number.isFinite(lng)) validCount++;
+    else manualCount++;
+
+    processedCsvPoints.push({
+      id: `csv-${commId}-${Date.now().toString(36)}-${i + 1}`,
+      data_hora: new Date().toISOString(),
+      comunidade: comm ? comm.name : commId,
+      categoria: cat || "Problemas/Riscos",
+      altura_agua: altura,
+      endereco: addr || "Endereço da oficina",
+      descricao: desc || addr || "Importado de oficina passada",
+      latitude: Number.isFinite(lat) ? lat : "",
+      longitude: Number.isFinite(lng) ? lng : "",
+      geo_status: geoStatus,
+      status_ciclo: "Registrado"
+    });
+
+    const pct = Math.round(((i + 1) / parsedCsvRows.length) * 100);
+    progBar.style.width = `${pct}%`;
+    progPct.textContent = `${pct}%`;
+
+    if (i < 40) {
+      const tr = document.createElement("tr");
+      tr.innerHTML = `<td>${i + 1}</td><td>${escapeHtml(addr || "—")}</td><td>${escapeHtml(cat || "Registro")}</td><td><span class="geo-tag ${Number.isFinite(lat) ? "geo-ok" : "geo-manual"}">${Number.isFinite(lat) ? `${lat.toFixed(4)}, ${lng.toFixed(4)}` : "Revisão Manual"}</span></td>`;
+      tbody.appendChild(tr);
+    }
+  }
+
+  btnProcess.disabled = false;
+  progLabel.textContent = `Concluído: ${validCount} validados na cerca • ${manualCount} em revisão manual.`;
+  document.getElementById("csv-preview-summary").textContent =
+    `Pronto para gravar ${processedCsvPoints.length} registro(s): ${validCount} georreferenciados + ${manualCount} para curadoria GPS.`;
+  if (processedCsvPoints.length > 0) {
+    btnCommit.classList.remove("hidden");
+  }
+}
+
+async function commitProcessedCsvPoints() {
+  if (!processedCsvPoints.length) return;
+  const btn = document.getElementById("btn-csv-commit");
+  btn.disabled = true;
+  btn.textContent = "Gravando...";
+
+  try {
+    if (sessionMode === "cloud") {
+      const res = await fetch(cloudConfig.url, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify({
+          action: "admin_bulk_import",
+          admin_token: cloudConfig.token,
+          points: processedCsvPoints
+        })
+      });
+      const data = await res.json();
+      if (data.status !== "ok") throw new Error(data.message || "Falha ao importar lote.");
+      await loadAllData();
+      showToast(`CSV importado na planilha: ${data.inserted} novos pontos gravados!`, 5000);
+    } else {
+      const commId = document.getElementById("csv-target-community").value;
+      processedCsvPoints.forEach((pt, i) => {
+        allPoints.unshift(normalizePoint(pt, commId, i));
+      });
+      showToast(`${processedCsvPoints.length} pontos adicionados à sessão local (exporte CSV/GeoJSON ou conecte à nuvem).`, 4500);
+    }
+
+    document.getElementById("modal-csv-import")?.classList.add("hidden");
+    renderAll();
+  } catch (err) {
+    const errEl = document.getElementById("csv-form-status");
+    errEl.textContent = err.message || "Erro ao salvar lote.";
+    errEl.classList.remove("hidden");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Salvar Lote na Base";
+  }
 }
