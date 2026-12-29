@@ -24,7 +24,7 @@
         <div>
           <span class="admin-pill">ACESSO RESTRITO • ADMIN</span>
           <h1>Dashboard RedeRisco</h1>
-          <p>Gestão exclusiva de Status do Ciclo, curadoria GPS e exportação técnica (GEOTEC / UFPE).</p>
+          <p>Central organizada de Gestão, Atlas Interativo, Comunidades e Exportação Técnica (GEOTEC / UFPE).</p>
         </div>
       </div>
 
@@ -40,7 +40,7 @@
       <!-- Painel Modo Local -->
       <div id="auth-panel-local" class="auth-panel">
         <p class="auth-hint">
-          Acessa diretamente os datasets das 3 comunidades neste computador (<code>127.0.0.1</code>) e permite salvar alterações de <code>ADMIN_STATUS_OVERRIDES</code> direto em <code>www/app.js</code>.
+          Acessa diretamente os datasets das comunidades neste computador (<code>127.0.0.1</code>) e permite salvar <code>ADMIN_STATUS_OVERRIDES</code> direto em <code>www/app.js</code>.
         </p>
         <button id="btn-enter-local" type="button" class="btn btn-primary btn-block">
           Entrar no Dashboard Local
@@ -86,18 +86,20 @@
     </div>
   </div>
 
-  <!-- APLICAÇÃO PRINCIPAL DO DASHBOARD PRIVADO -->
+  <!-- APLICAÇÃO PRINCIPAL DO DASHBOARD PRIVADO (LAYOUT ORGANIZADO POR ZONAS) -->
   <div id="admin-app" class="admin-app hidden">
+    <!-- Barra Superior Limpa -->
     <header class="topbar">
       <div class="topbar-left">
         <img src="./logo-rederisco.png" alt="RedeRisco" class="topbar-logo" />
         <div>
           <div class="topbar-title-row">
             <h1>RedeRisco</h1>
-            <span class="admin-pill">ADMIN PRIVADO</span>
+            <span class="admin-pill">ADMIN</span>
             <span id="connection-badge" class="conn-badge conn-local">Modo Local</span>
+            <span id="backend-version-badge" class="version-badge hidden">Code.gs v--</span>
           </div>
-          <p class="topbar-sub">Controle de Status do Ciclo, Curadoria Geográfica e Análise</p>
+          <p class="topbar-sub">Painel de Gestão Participativa, Atlas Interativo e Inteligência Territorial</p>
         </div>
       </div>
 
@@ -109,40 +111,8 @@
           <option value="dois-carneiros">Dois Carneiros - Jaboatão</option>
         </select>
 
-        <button id="btn-open-new-community" type="button" class="btn btn-primary" title="Cadastrar nova comunidade com KML e métricas">
-          + Comunidade
-        </button>
-
-        <button id="btn-open-csv-import" type="button" class="btn btn-outline" title="Importar CSV de oficinas passadas com geocodificação automática">
-          Importar CSV
-        </button>
-
-        <button id="btn-open-new-point" type="button" class="btn btn-outline" title="Registrar novo ponto com formulário padronizado obrigatório">
-          + Novo Ponto
-        </button>
-
         <button id="btn-save-project" type="button" class="btn btn-success hidden" title="Gravar overrides de status direto em www/app.js">
           Salvar no Projeto (<span id="unsaved-count">0</span>)
-        </button>
-
-        <button id="btn-import-seed" type="button" class="btn btn-primary hidden" title="Enviar os 292 registros locais das 3 comunidades para a aba Ocorrencias no Google Sheets">
-          Importar Base (292 pts)
-        </button>
-
-        <button id="btn-export-geojson" type="button" class="btn btn-outline" title="Download privado para QGIS">
-          Exportar GeoJSON
-        </button>
-
-        <button id="btn-export-csv" type="button" class="btn btn-outline" title="Download privado para Excel / Looker Studio">
-          Exportar CSV
-        </button>
-
-        <button id="btn-backup-now" type="button" class="btn btn-outline" title="Gerar backup completo da base (Drive ou arquivo JSON)">
-          Backup
-        </button>
-
-        <button id="btn-print-boletim" type="button" class="btn btn-outline" title="Gerar boletim executivo pronto para salvar em PDF">
-          Boletim PDF
         </button>
 
         <button id="btn-logout" type="button" class="btn btn-ghost" title="Encerrar sessão administrativa">
@@ -151,195 +121,473 @@
       </div>
     </header>
 
-    <main class="main-wrap">
-      <!-- Aviso amigável quando a planilha conectada ainda está vazia -->
-      <section id="cloud-empty-banner" class="coord-pick-bar hidden" style="border-radius:14px;border:1px solid rgba(230,126,34,0.45);">
-        <div>
-          <strong>Planilha conectada, mas a aba <code>Ocorrencias</code> ainda está vazia (0 linhas).</strong>
-          <span style="display:block;font-size:0.78rem;color:#fde68a;margin-top:3px;">
-            Os 292 pontos das 3 comunidades estão na base local. Clique ao lado para subir todos para o Google Sheets agora (ou baixe o CSV pronto para importar em Arquivo → Importar).
-          </span>
-        </div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <button id="btn-banner-import-seed" type="button" class="btn btn-sm btn-primary">Importar 292 pontos agora</button>
-          <button id="btn-banner-download-seed-csv" type="button" class="btn btn-sm btn-outline">Baixar CSV p/ Sheets</button>
-        </div>
-      </section>
+    <div class="admin-shell">
+      <!-- Navegação Lateral Organizada por Zonas -->
+      <aside class="admin-sidebar-nav" role="navigation" aria-label="Seções do Dashboard">
+        <div class="nav-group-label">Operação &amp; Mapa</div>
+        <button type="button" class="side-nav-btn active" data-section="view-ocorrencias">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-6.5-5.8-6.5-11.2a6.5 6.5 0 1 1 13 0C18.5 15.2 12 21 12 21z"></path><circle cx="12" cy="9.8" r="2.2"></circle></svg>
+          <span>Mapa &amp; Ocorrências</span>
+        </button>
 
-      <!-- KPIs Executivos -->
-      <section class="kpi-grid" aria-label="Indicadores gerais">
-        <article class="kpi-card">
-          <span class="kpi-label">Total de Registros</span>
-          <strong id="kpi-total" class="kpi-val">0</strong>
-          <span id="kpi-total-sub" class="kpi-sub">nas comunidades filtradas</span>
-        </article>
-        <article class="kpi-card">
-          <span class="kpi-label">Validados no Mapa</span>
-          <strong id="kpi-valid" class="kpi-val kpi-green">0</strong>
-          <span id="kpi-valid-sub" class="kpi-sub">com coordenada válida</span>
-        </article>
-        <article class="kpi-card">
-          <span class="kpi-label">Revisão Manual (GPS)</span>
-          <strong id="kpi-manual" class="kpi-val kpi-amber">0</strong>
-          <span class="kpi-sub">aguardando fixação no mapa</span>
-        </article>
-        <article class="kpi-card">
-          <span class="kpi-label">Ciclo em Andamento / Resolvido</span>
-          <strong id="kpi-progressed" class="kpi-val kpi-blue">0</strong>
-          <span id="kpi-progressed-sub" class="kpi-sub">Confirmados, Encaminhados ou Resolvidos</span>
-        </article>
-      </section>
+        <button type="button" class="side-nav-btn" data-section="view-atlas">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"></polygon><polyline points="2 17 12 22 22 17"></polyline><polyline points="2 12 12 17 22 12"></polyline></svg>
+          <span>Atlas Interativo</span>
+          <span id="nav-atlas-count" class="side-nav-badge">0</span>
+        </button>
 
-      <!-- Mapa Interativo + Painel Analítico -->
-      <section class="workspace-grid">
-        <div class="panel map-panel">
-          <div class="panel-header">
+        <div class="nav-group-label">Expansão &amp; Coleta</div>
+        <button type="button" class="side-nav-btn" data-section="view-comunidades">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="2.5"></circle><circle cx="5" cy="18" r="2.5"></circle><circle cx="19" cy="18" r="2.5"></circle><line x1="10.7" y1="7.2" x2="6.3" y2="15.8"></line><line x1="13.3" y1="7.2" x2="17.7" y2="15.8"></line><line x1="7.5" y1="18" x2="16.5" y2="18"></line></svg>
+          <span>Comunidades &amp; CSV</span>
+        </button>
+
+        <div class="nav-group-label">Ferramentas &amp; Dados</div>
+        <button type="button" class="side-nav-btn" data-section="view-exportacao">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+          <span>Exportação, Boletim &amp; BI</span>
+        </button>
+
+        <button type="button" class="side-nav-btn" data-section="view-equipe">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>
+          <span>Equipe &amp; Auditoria</span>
+        </button>
+      </aside>
+
+      <!-- Área Principal das Zonas -->
+      <main class="main-wrap">
+        <!-- Aviso amigável quando a planilha conectada ainda está vazia -->
+        <section id="cloud-empty-banner" class="coord-pick-bar hidden" style="border-radius:14px;border:1px solid rgba(230,126,34,0.45);">
+          <div>
+            <strong>Planilha conectada, mas a aba <code>Ocorrencias</code> ainda está vazia (0 linhas).</strong>
+            <span style="display:block;font-size:0.78rem;color:#fde68a;margin-top:3px;">
+              Os 292 pontos das 3 comunidades estão na base local. Clique ao lado para subir todos para o Google Sheets agora (ou baixe o CSV pronto).
+            </span>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button id="btn-banner-import-seed" type="button" class="btn btn-sm btn-primary">Importar 292 pontos agora</button>
+            <button id="btn-banner-download-seed-csv" type="button" class="btn btn-sm btn-outline">Baixar CSV p/ Sheets</button>
+          </div>
+        </section>
+
+        <!-- ==================================================================
+             ZONA 1: MAPA, KPIS & GESTÃO DE OCORRÊNCIAS
+             ================================================================== -->
+        <div id="view-ocorrencias" class="admin-view active">
+          <div class="section-banner">
             <div>
-              <h2>Mapa de Gestão e Curadoria</h2>
-              <span class="panel-hint">Pinos coloridos por Status do Ciclo</span>
+              <h2>Mapa &amp; Curadoria de Ocorrências</h2>
+              <p>Acompanhe os registros em tempo real, valide coordenadas GPS e atualize o Status do Ciclo.</p>
             </div>
-            <div class="map-toolbar">
-              <button id="btn-map-base" type="button" class="chip-btn">Satélite</button>
-              <button id="btn-toggle-mancha" type="button" class="chip-btn">Mancha de Ocorrência</button>
-            </div>
+            <button id="btn-open-new-point" type="button" class="btn btn-primary">
+              + Novo Ponto (Padronizado)
+            </button>
           </div>
 
-          <!-- Barra de Curadoria de GPS (visível ao clicar em "Fixar GPS" ou "Mover GPS") -->
-          <div id="coord-pick-bar" class="coord-pick-bar hidden">
-            <div>
-              <strong>Curadoria GPS:</strong>
-              <span id="coord-pick-label">Arraste o pino laranja ou clique no mapa para posicionar.</span>
-              <span id="coord-pick-live" class="coord-live-pill"></span>
-            </div>
-            <div style="display:flex;gap:8px;flex-shrink:0;">
-              <button id="btn-confirm-pick" type="button" class="btn btn-sm btn-success">Salvar GPS</button>
-              <button id="btn-cancel-pick" type="button" class="btn btn-sm btn-ghost">Cancelar</button>
-            </div>
-          </div>
+          <!-- KPIs Executivos -->
+          <section class="kpi-grid" aria-label="Indicadores gerais">
+            <article class="kpi-card">
+              <span class="kpi-label">Total de Registros</span>
+              <strong id="kpi-total" class="kpi-val">0</strong>
+              <span id="kpi-total-sub" class="kpi-sub">nas comunidades filtradas</span>
+            </article>
+            <article class="kpi-card">
+              <span class="kpi-label">Validados no Mapa</span>
+              <strong id="kpi-valid" class="kpi-val kpi-green">0</strong>
+              <span id="kpi-valid-sub" class="kpi-sub">com coordenada válida</span>
+            </article>
+            <article class="kpi-card">
+              <span class="kpi-label">Revisão Manual (GPS)</span>
+              <strong id="kpi-manual" class="kpi-val kpi-amber">0</strong>
+              <span class="kpi-sub">aguardando fixação no mapa</span>
+            </article>
+            <article class="kpi-card">
+              <span class="kpi-label">Ciclo em Andamento / Resolvido</span>
+              <strong id="kpi-progressed" class="kpi-val kpi-blue">0</strong>
+              <span id="kpi-progressed-sub" class="kpi-sub">Confirmados, Encaminhados ou Resolvidos</span>
+            </article>
+          </section>
 
-          <div id="admin-map" class="admin-map"></div>
-
-          <div class="map-legend-inline">
-            <span><i class="dot" style="background:#64748b"></i> Registrado</span>
-            <span><i class="dot" style="background:#2563eb"></i> Confirmado</span>
-            <span><i class="dot" style="background:#d97706"></i> Encaminhado</span>
-            <span><i class="dot" style="background:#16a34a"></i> Resolvido</span>
-          </div>
-        </div>
-
-        <div class="panel analytics-panel">
-          <div class="panel-header">
-            <div>
-              <h2>Análise Privada</h2>
-              <span class="panel-hint">Distribuição consolidada (exclusivo admin)</span>
-            </div>
-          </div>
-
-          <div class="analytics-body">
-            <div class="chart-block">
-              <h3>Status do Ciclo</h3>
-              <div id="chart-status" class="bars-list"></div>
-            </div>
-
-            <div class="chart-block">
-              <h3>Registros por Comunidade</h3>
-              <div id="chart-communities" class="bars-list"></div>
-            </div>
-
-            <div class="chart-block">
-              <h3>Principais Categorias</h3>
-              <div id="chart-categories" class="bars-list"></div>
-            </div>
-
-            <div class="chart-block">
-              <h3>Validação Comunitária &amp; Priorização (BI)</h3>
-              <ul id="priority-ranking-list" class="audit-list"></ul>
-            </div>
-
-            <div class="chart-block">
-              <h3>Backup Automático (Rotação 30 dias)</h3>
-              <div id="backup-status-box" class="backup-box">
-                <span id="backup-status-text">Nenhum backup registrado ainda nesta sessão.</span>
-                <div class="backup-actions">
-                  <button id="btn-panel-backup-now" type="button" class="btn btn-sm btn-outline">Fazer Backup Agora</button>
-                  <button id="btn-panel-schedule-backup" type="button" class="btn btn-sm btn-ghost hidden">Ativar Diário (03h)</button>
-                </div>
+          <!-- Mapa em largura total para curadoria confortável -->
+          <section class="panel map-panel">
+            <div class="panel-header">
+              <div>
+                <h2>Mapa de Gestão e Curadoria</h2>
+                <span class="panel-hint">Pinos coloridos por Status do Ciclo • Clique em "Fixar GPS" ou "Mover" na tabela para posicionar</span>
+              </div>
+              <div class="map-toolbar">
+                <button id="btn-map-base" type="button" class="chip-btn">Satélite</button>
+                <button id="btn-toggle-mancha" type="button" class="chip-btn">Mancha de Ocorrência</button>
               </div>
             </div>
 
-            <div class="chart-block">
-              <h3>Comunidades Cadastradas (Automação)</h3>
+            <div id="coord-pick-bar" class="coord-pick-bar hidden">
+              <div>
+                <strong>Curadoria GPS:</strong>
+                <span id="coord-pick-label">Arraste o pino laranja ou clique no mapa para posicionar.</span>
+                <span id="coord-pick-live" class="coord-live-pill"></span>
+              </div>
+              <div style="display:flex;gap:8px;flex-shrink:0;">
+                <button id="btn-confirm-pick" type="button" class="btn btn-sm btn-success">Salvar GPS</button>
+                <button id="btn-cancel-pick" type="button" class="btn btn-sm btn-ghost">Cancelar</button>
+              </div>
+            </div>
+
+            <div id="admin-map" class="admin-map"></div>
+
+            <div class="map-legend-inline">
+              <span><i class="dot" style="background:#64748b"></i> Registrado</span>
+              <span><i class="dot" style="background:#2563eb"></i> Confirmado</span>
+              <span><i class="dot" style="background:#d97706"></i> Encaminhado</span>
+              <span><i class="dot" style="background:#16a34a"></i> Resolvido</span>
+            </div>
+          </section>
+
+          <!-- Tabela de Gestão do Status do Ciclo -->
+          <section class="panel table-panel">
+            <div class="panel-header table-header">
+              <div>
+                <h2>Gestão de Ocorrências e Status do Ciclo</h2>
+                <span id="table-count-label" class="panel-hint">0 registros exibidos</span>
+              </div>
+              <div class="table-filters">
+                <input
+                  id="search-input"
+                  type="search"
+                  class="search-ctrl"
+                  placeholder="Buscar por rua, descrição ou ID..."
+                  aria-label="Buscar ocorrências"
+                />
+                <select id="filter-category" class="select-ctrl" aria-label="Filtrar por tipo de mapeamento">
+                  <option value="all">Todos os tipos de mapeamento</option>
+                </select>
+                <select id="filter-status" class="select-ctrl" aria-label="Filtrar por status do ciclo">
+                  <option value="all">Todos os status</option>
+                  <option value="Registrado">Registrado</option>
+                  <option value="Confirmado">Confirmado</option>
+                  <option value="Encaminhado">Encaminhado</option>
+                  <option value="Resolvido">Resolvido</option>
+                </select>
+                <label class="check-ctrl">
+                  <input id="filter-manual-only" type="checkbox" />
+                  <span>Só Revisão Manual</span>
+                </label>
+              </div>
+            </div>
+
+            <div class="table-scroll">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>ID</th>
+                    <th>Comunidade</th>
+                    <th>Local / Relato</th>
+                    <th>Categoria</th>
+                    <th>GPS</th>
+                    <th>Confirmações</th>
+                    <th>Status do Ciclo (Admin)</th>
+                    <th>Ações</th>
+                  </tr>
+                </thead>
+                <tbody id="points-tbody"></tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+
+        <!-- ==================================================================
+             ZONA 2: ATLAS INTERATIVO — GERENCIADOR DEDICADO DE LAYERS TEMÁTICOS
+             ================================================================== -->
+        <div id="view-atlas" class="admin-view hidden">
+          <div class="section-banner">
+            <div>
+              <h2>Atlas Interativo — Camadas Temáticas</h2>
+              <p>Adicione mapas temáticos (KML ou GeoJSON) para o <strong>Atlas Interativo Dois Carneiros</strong> e futuros territórios. Todas as camadas ativas aparecem automaticamente no seletor do Atlas no aplicativo público.</p>
+            </div>
+          </div>
+
+          <div class="atlas-workspace-grid">
+            <!-- Formulário Dedicado para Adicionar Novo Layer do Atlas -->
+            <section class="panel">
+              <div class="panel-header">
+                <div>
+                  <h2>+ Adicionar Novo Layer ao Atlas</h2>
+                  <span class="panel-hint">Suba um arquivo .kml / .geojson ou cole um link HTTPS</span>
+                </div>
+              </div>
+              <form id="form-atlas-layer" class="panel-pad">
+                <div class="form-grid-2">
+                  <div class="field-group">
+                    <label for="atlas-comm">Território do Atlas *</label>
+                    <select id="atlas-comm" class="select-ctrl" style="width:100%;" required>
+                      <option value="dois-carneiros">Atlas Interativo Dois Carneiros</option>
+                    </select>
+                  </div>
+                  <div class="field-group">
+                    <label for="atlas-grupo">Grupo Temático *</label>
+                    <select id="atlas-grupo" class="select-ctrl" style="width:100%;" required>
+                      <option value="Suscetibilidade / Encostas">Suscetibilidade / Encostas</option>
+                      <option value="Hidrografia & Drenagem">Hidrografia &amp; Drenagem</option>
+                      <option value="Equipamentos Comunitários">Equipamentos Comunitários</option>
+                      <option value="Uso e Ocupação do Solo">Uso e Ocupação do Solo</option>
+                      <option value="Infraestrutura & Mobilidade">Infraestrutura &amp; Mobilidade</option>
+                      <option value="Mapas Temáticos">Outros Mapas Temáticos</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div class="field-group">
+                  <label for="atlas-nome">Nome do Layer / Mapa Temático *</label>
+                  <input id="atlas-nome" type="text" placeholder="Ex.: Áreas de Suscetibilidade a Deslizamento (CPRM)" required maxlength="100" />
+                </div>
+
+                <div class="form-grid-2">
+                  <div class="field-group">
+                    <label for="atlas-cor">Cor da Camada</label>
+                    <input id="atlas-cor" type="color" value="#e67e22" style="height:40px;padding:4px;" />
+                  </div>
+                  <div class="field-group">
+                    <label for="atlas-opacidade">Opacidade de Preenchimento (<span id="atlas-op-val">35%</span>)</label>
+                    <input id="atlas-opacidade" type="range" min="10" max="90" value="35" style="padding:0;accent-color:#e67e22;" />
+                  </div>
+                </div>
+
+                <div class="field-group">
+                  <label for="atlas-file-input">Enviar arquivo KML ou GeoJSON (direto para a nuvem, até ~45 KB)</label>
+                  <input id="atlas-file-input" type="file" accept=".kml,.geojson,.json" />
+                  <small id="atlas-file-status" class="panel-hint" style="display:block;margin-top:4px;"></small>
+                </div>
+
+                <div class="field-group">
+                  <label for="atlas-kml-url">OU Link HTTPS do KML / GeoJSON (ideal para camadas grandes)</label>
+                  <input id="atlas-kml-url" type="url" placeholder="https://.../camada-tematica.geojson ou data/camada.kml" maxlength="500" />
+                </div>
+
+                <div class="field-group">
+                  <label for="atlas-desc">Descrição / Fonte Técnica (exibida na legenda do Atlas)</label>
+                  <textarea id="atlas-desc" rows="2" class="admin-textarea" placeholder="Ex.: Mapeamento de setores de risco geológico • GEOTEC / UFPE" maxlength="500"></textarea>
+                </div>
+
+                <div id="atlas-form-error" class="auth-error hidden" role="alert"></div>
+                <button id="btn-submit-atlas-layer" type="submit" class="btn btn-primary btn-block">
+                  Publicar Layer no Atlas Interativo
+                </button>
+              </form>
+            </section>
+
+            <!-- Lista de Camadas Cadastradas + Pré-Visualização Cartográfica -->
+            <div style="display:flex;flex-direction:column;gap:16px;">
+              <section class="panel">
+                <div class="panel-header">
+                  <div>
+                    <h2>Prévia do Atlas Interativo</h2>
+                    <span class="panel-hint">Visualize em tempo real as camadas sobrepostas em Dois Carneiros</span>
+                  </div>
+                </div>
+                <div id="atlas-preview-map" class="atlas-preview-map"></div>
+              </section>
+
+              <section class="panel">
+                <div class="panel-header">
+                  <div>
+                    <h2>Camadas Temáticas Publicadas</h2>
+                    <span id="atlas-layers-count-label" class="panel-hint">0 camadas cadastradas</span>
+                  </div>
+                </div>
+                <div class="panel-pad">
+                  <ul id="atlas-layers-list" class="audit-list">
+                    <li>Nenhuma camada temática adicional cadastrada ainda. Use o formulário ao lado para adicionar o primeiro layer do Atlas Interativo!</li>
+                  </ul>
+                </div>
+              </section>
+            </div>
+          </div>
+        </div>
+
+        <!-- ==================================================================
+             ZONA 3: COMUNIDADES & IMPORTAÇÃO DE OFICINAS (CSV + GEOCODIFICAÇÃO)
+             ================================================================== -->
+        <div id="view-comunidades" class="admin-view hidden">
+          <div class="section-banner">
+            <div>
+              <h2>Comunidades &amp; Importação de Oficinas</h2>
+              <p>Expanda a Rede de Comunidades com novos territórios ou importe planilhas CSV de oficinas passadas com geocodificação automática.</p>
+            </div>
+          </div>
+
+          <section class="tools-cards-grid">
+            <article class="tool-card">
+              <div class="tool-card-icon tool-icon-orange">
+                <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="16"></line><line x1="8" y1="12" x2="16" y2="12"></line></svg>
+              </div>
+              <div class="tool-card-body">
+                <h3>Cadastrar Nova Comunidade</h3>
+                <p>Configure nome, município, RPA, link do KML e métricas. Ela aparece automaticamente na barra "Rede de Comunidades" do aplicativo.</p>
+                <button id="btn-open-new-community" type="button" class="btn btn-primary">+ Cadastrar Comunidade</button>
+              </div>
+            </article>
+
+            <article class="tool-card">
+              <div class="tool-card-icon tool-icon-blue">
+                <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
+              </div>
+              <div class="tool-card-body">
+                <h3>Importar CSV de Oficinas Passadas</h3>
+                <p>Detecção automática de colunas + geocodificação Nominatim dentro da cerca geográfica da comunidade alvo.</p>
+                <button id="btn-open-csv-import" type="button" class="btn btn-outline">Abrir Importador CSV</button>
+              </div>
+            </article>
+
+            <article id="card-import-seed" class="tool-card hidden">
+              <div class="tool-card-icon tool-icon-green">
+                <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"></ellipse><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"></path><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"></path></svg>
+              </div>
+              <div class="tool-card-body">
+                <h3>Sincronizar Base Inicial (292 pts)</h3>
+                <p>Envia os 292 registros base das 3 comunidades locais para a aba <code>Ocorrencias</code> sem duplicar IDs.</p>
+                <button id="btn-import-seed" type="button" class="btn btn-outline">Importar Base (292 pts)</button>
+              </div>
+            </article>
+          </section>
+
+          <section class="panel">
+            <div class="panel-header">
+              <div>
+                <h2>Territórios Integrados no RedeRisco</h2>
+                <span class="panel-hint">Comunidades da Rede e territórios do Atlas Interativo</span>
+              </div>
+            </div>
+            <div class="panel-pad">
               <ul id="communities-admin-list" class="audit-list">
-                <li>3 comunidades base ativas. Use "+ Comunidade" para adicionar novas.</li>
+                <li>3 comunidades base ativas.</li>
               </ul>
             </div>
+          </section>
+        </div>
 
-            <div class="chart-block">
-              <h3>Pesquisadores Cadastrados (Área do Pesquisador)</h3>
-              <ul id="researchers-list" class="audit-list">
-                <li>Conecte ao Google Sheets para gerenciar acessos de pesquisadores.</li>
-              </ul>
+        <!-- ==================================================================
+             ZONA 4: FERRAMENTAS DE EXPORTAÇÃO, BOLETIM, BACKUP & ANÁLISE BI
+             ================================================================== -->
+        <div id="view-exportacao" class="admin-view hidden">
+          <div class="section-banner">
+            <div>
+              <h2>Ferramentas de Exportação, Boletim &amp; Análise</h2>
+              <p>Todas as ferramentas de extração técnica, relatórios executivos, backups e indicadores BI em um só lugar.</p>
+            </div>
+          </div>
+
+          <!-- ZONA DEDICADA DE FERRAMENTAS DE EXPORTAÇÃO E BOLETIM -->
+          <section class="tools-cards-grid tools-cards-4">
+            <article class="tool-card">
+              <div class="tool-card-icon tool-icon-green">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"></polygon></svg>
+              </div>
+              <div class="tool-card-body">
+                <h3>Exportar GeoJSON</h3>
+                <p>Arquivo georreferenciado pronto para abrir no QGIS ou ArcGIS com o filtro atual.</p>
+                <button id="btn-export-geojson" type="button" class="btn btn-outline">Baixar GeoJSON</button>
+              </div>
+            </article>
+
+            <article class="tool-card">
+              <div class="tool-card-icon tool-icon-blue">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="8" y1="13" x2="16" y2="13"></line><line x1="8" y1="17" x2="16" y2="17"></line></svg>
+              </div>
+              <div class="tool-card-body">
+                <h3>Exportar CSV</h3>
+                <p>Planilha UTF-8 higienizada pronta para Excel, R, Python ou Looker Studio.</p>
+                <button id="btn-export-csv" type="button" class="btn btn-outline">Baixar CSV</button>
+              </div>
+            </article>
+
+            <article class="tool-card">
+              <div class="tool-card-icon tool-icon-orange">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"></polyline><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path><rect x="6" y="14" width="12" height="8"></rect></svg>
+              </div>
+              <div class="tool-card-body">
+                <h3>Boletim Executivo (PDF)</h3>
+                <p>Gera o relatório formatado com indicadores e gráficos pronto para salvar em PDF.</p>
+                <button id="btn-print-boletim" type="button" class="btn btn-primary">Gerar Boletim PDF</button>
+              </div>
+            </article>
+
+            <article class="tool-card">
+              <div class="tool-card-icon tool-icon-purple">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path><polyline points="17 21 17 13 7 13 7 21"></polyline></svg>
+              </div>
+              <div class="tool-card-body">
+                <h3>Backup &amp; Rotação (30d)</h3>
+                <p id="backup-status-text">Nenhum backup registrado ainda nesta sessão.</p>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                  <button id="btn-panel-backup-now" type="button" class="btn btn-sm btn-outline">Backup Agora</button>
+                  <button id="btn-panel-schedule-backup" type="button" class="btn btn-sm btn-ghost hidden">Agendar 03h</button>
+                </div>
+              </div>
+            </article>
+          </section>
+
+          <!-- Painéis Analíticos BI -->
+          <section class="analytics-grid-2">
+            <div class="panel panel-pad">
+              <h3 class="block-title">Status do Ciclo</h3>
+              <div id="chart-status" class="bars-list"></div>
+            </div>
+            <div class="panel panel-pad">
+              <h3 class="block-title">Registros por Comunidade</h3>
+              <div id="chart-communities" class="bars-list"></div>
+            </div>
+            <div class="panel panel-pad">
+              <h3 class="block-title">Principais Categorias</h3>
+              <div id="chart-categories" class="bars-list"></div>
+            </div>
+            <div class="panel panel-pad">
+              <h3 class="block-title">Validação Comunitária &amp; Priorização (BI)</h3>
+              <ul id="priority-ranking-list" class="audit-list"></ul>
+            </div>
+          </section>
+        </div>
+
+        <!-- ==================================================================
+             ZONA 5: EQUIPE DE PESQUISADORES & AUDITORIA COMPLETA
+             ================================================================== -->
+        <div id="view-equipe" class="admin-view hidden">
+          <div class="section-banner">
+            <div>
+              <h2>Equipe de Pesquisadores &amp; Auditoria</h2>
+              <p>Gerencie acessos permanentes à Área do Pesquisador e acompanhe o histórico nominal de alterações.</p>
+            </div>
+          </div>
+
+          <section class="analytics-grid-2">
+            <div class="panel">
+              <div class="panel-header">
+                <div>
+                  <h2>Pesquisadores Cadastrados</h2>
+                  <span class="panel-hint">Ative ou desative credenciais da Área do Pesquisador</span>
+                </div>
+              </div>
+              <div class="panel-pad">
+                <ul id="researchers-list" class="audit-list">
+                  <li>Conecte ao Google Sheets para gerenciar acessos de pesquisadores.</li>
+                </ul>
+              </div>
             </div>
 
-            <div class="chart-block">
-              <h3>Últimas Alterações (AuditLog)</h3>
-              <ul id="audit-log-list" class="audit-list"></ul>
+            <div class="panel">
+              <div class="panel-header">
+                <div>
+                  <h2>Registro de Auditoria (AuditLog)</h2>
+                  <span class="panel-hint">Últimas ações administrativas e de pesquisadores</span>
+                </div>
+              </div>
+              <div class="panel-pad">
+                <ul id="audit-log-list" class="audit-list"></ul>
+              </div>
             </div>
-          </div>
+          </section>
         </div>
-      </section>
-
-      <!-- Tabela de Gestão do Status do Ciclo -->
-      <section class="panel table-panel">
-        <div class="panel-header table-header">
-          <div>
-            <h2>Gestão de Ocorrências e Status do Ciclo</h2>
-            <span id="table-count-label" class="panel-hint">0 registros exibidos</span>
-          </div>
-          <div class="table-filters">
-            <input
-              id="search-input"
-              type="search"
-              class="search-ctrl"
-              placeholder="Buscar por rua, descrição ou ID..."
-              aria-label="Buscar ocorrências"
-            />
-            <select id="filter-category" class="select-ctrl" aria-label="Filtrar por tipo de mapeamento">
-              <option value="all">Todos os tipos de mapeamento</option>
-            </select>
-            <select id="filter-status" class="select-ctrl" aria-label="Filtrar por status do ciclo">
-              <option value="all">Todos os status</option>
-              <option value="Registrado">Registrado</option>
-              <option value="Confirmado">Confirmado</option>
-              <option value="Encaminhado">Encaminhado</option>
-              <option value="Resolvido">Resolvido</option>
-            </select>
-            <label class="check-ctrl">
-              <input id="filter-manual-only" type="checkbox" />
-              <span>Só Revisão Manual</span>
-            </label>
-          </div>
-        </div>
-
-        <div class="table-scroll">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>ID</th>
-                <th>Comunidade</th>
-                <th>Local / Relato</th>
-                <th>Categoria</th>
-                <th>GPS</th>
-                <th>Confirmações</th>
-                <th>Status do Ciclo (Admin)</th>
-                <th>Ações</th>
-              </tr>
-            </thead>
-            <tbody id="points-tbody"></tbody>
-          </table>
-        </div>
-      </section>
-    </main>
+      </main>
+    </div>
   </div>
 
   <!-- MODAL 1: CADASTRAR NOVA COMUNIDADE (AUTOMATIZADO) -->

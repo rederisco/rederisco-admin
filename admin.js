@@ -67,7 +67,12 @@ let draftCoordLatLng = null;
 let toastTimer = null;
 
 const LOCAL_COMMUNITIES_KEY = "rederisco_admin_custom_communities";
+const LOCAL_ATLAS_LAYERS_KEY = "rederisco_admin_atlas_layers";
 let dynamicCommunities = [];
+let atlasLayersList = [];
+let atlasPreviewMap = null;
+let atlasPreviewGroup = null;
+let pendingAtlasGeoJsonText = "";
 let parsedCsvHeaders = [];
 let parsedCsvRows = [];
 let processedCsvPoints = [];
@@ -110,8 +115,10 @@ function getAllCommunitiesMeta() {
 
 document.addEventListener("DOMContentLoaded", () => {
   initAuthGate();
+  initSidebarNavigation();
   initDashboardControls();
   initAutomationModals();
+  initAtlasManager();
   tryRestoreSession();
 });
 
@@ -238,15 +245,15 @@ async function enterDashboard() {
   document.getElementById("admin-app").classList.remove("hidden");
 
   const badge = document.getElementById("connection-badge");
-  const importBtn = document.getElementById("btn-import-seed");
+  const seedCard = document.getElementById("card-import-seed");
   if (sessionMode === "cloud") {
     badge.textContent = "Google Sheets Conectado";
     badge.className = "conn-badge conn-cloud";
-    importBtn?.classList.toggle("hidden", !IS_LOCALHOST);
+    seedCard?.classList.toggle("hidden", !IS_LOCALHOST);
   } else {
     badge.textContent = "Modo Local (Projeto)";
     badge.className = "conn-badge conn-local";
-    importBtn?.classList.add("hidden");
+    seedCard?.classList.add("hidden");
     document.getElementById("cloud-empty-banner")?.classList.add("hidden");
   }
 
@@ -276,9 +283,16 @@ async function loadAllData() {
       auditEntries = payload.audit_log || [];
       researchersList = payload.pesquisadores || [];
       dynamicCommunities = Array.isArray(payload.comunidades) ? payload.comunidades : [];
+      atlasLayersList = Array.isArray(payload.atlas_layers) ? payload.atlas_layers : [];
       backupInfo = payload.backup_info || backupInfo;
+      const verBadge = document.getElementById("backend-version-badge");
+      if (verBadge && payload.version) {
+        verBadge.textContent = `Code.gs v${payload.version}`;
+        verBadge.classList.remove("hidden");
+      }
       syncCommunitySelects();
       renderCommunitiesAdminList();
+      renderAtlasLayersAdminList();
       renderBackupStatus();
       renderResearchersAdminList();
       loadAllKmlBoundaries();
@@ -322,8 +336,15 @@ async function loadAllData() {
   } catch (_) {
     dynamicCommunities = [];
   }
+  try {
+    const rawLocalAtlas = localStorage.getItem(LOCAL_ATLAS_LAYERS_KEY);
+    atlasLayersList = rawLocalAtlas ? JSON.parse(rawLocalAtlas) : [];
+  } catch (_) {
+    atlasLayersList = [];
+  }
   syncCommunitySelects();
   renderCommunitiesAdminList();
+  renderAtlasLayersAdminList();
 
   allPoints = responses.flat();
   updateUnsavedButton();
@@ -2143,4 +2164,366 @@ async function commitProcessedCsvPoints() {
     btn.disabled = false;
     btn.textContent = "Salvar Lote na Base";
   }
+}
+
+
+// ============================================================================
+// NAVEGAÇÃO LATERAL POR ZONAS DEDICADAS + GERENCIADOR DO ATLAS INTERATIVO
+// ============================================================================
+function initSidebarNavigation() {
+  const buttons = document.querySelectorAll(".side-nav-btn[data-section]");
+  const views = document.querySelectorAll(".admin-view");
+
+  buttons.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const targetId = btn.dataset.section;
+      buttons.forEach((b) => b.classList.toggle("active", b === btn));
+      views.forEach((v) => {
+        const isTarget = v.id === targetId;
+        v.classList.toggle("active", isTarget);
+        v.classList.toggle("hidden", !isTarget);
+      });
+
+      if (targetId === "view-ocorrencias" && adminMap) {
+        setTimeout(() => adminMap.invalidateSize(), 120);
+      }
+      if (targetId === "view-atlas") {
+        ensureAtlasPreviewMap();
+        renderAtlasLayersAdminList();
+      }
+    });
+  });
+}
+
+function parseKmlStringToGeoJsonAdmin(kmlText) {
+  const xml = new DOMParser().parseFromString(kmlText, "text/xml");
+  const features = [];
+  const placemarks = xml.getElementsByTagName("Placemark");
+  const readCoords = (node) => {
+    const cNode = node.getElementsByTagName("coordinates")[0];
+    if (!cNode) return [];
+    return cNode.textContent
+      .trim()
+      .split(/\s+/)
+      .map((pair) => {
+        const p = pair.split(",").map(Number);
+        return Number.isFinite(p[0]) && Number.isFinite(p[1]) ? [p[0], p[1]] : null;
+      })
+      .filter(Boolean);
+  };
+
+  for (let i = 0; i < placemarks.length; i++) {
+    const pm = placemarks[i];
+    const nameEl = pm.getElementsByTagName("name")[0];
+    const props = { name: nameEl ? nameEl.textContent.trim() : `Feição ${i + 1}` };
+    const polys = pm.getElementsByTagName("Polygon");
+    for (let j = 0; j < polys.length; j++) {
+      const outer = polys[j].getElementsByTagName("outerBoundaryIs")[0];
+      const coords = outer ? readCoords(outer) : [];
+      if (coords.length >= 3) {
+        features.push({ type: "Feature", properties: props, geometry: { type: "Polygon", coordinates: [coords] } });
+      }
+    }
+    const lines = pm.getElementsByTagName("LineString");
+    for (let j = 0; j < lines.length; j++) {
+      const coords = readCoords(lines[j]);
+      if (coords.length >= 2) {
+        features.push({ type: "Feature", properties: props, geometry: { type: "LineString", coordinates: coords } });
+      }
+    }
+    const pts = pm.getElementsByTagName("Point");
+    for (let j = 0; j < pts.length; j++) {
+      const coords = readCoords(pts[j]);
+      if (coords.length >= 1) {
+        features.push({ type: "Feature", properties: props, geometry: { type: "Point", coordinates: coords[0] } });
+      }
+    }
+  }
+  return { type: "FeatureCollection", features };
+}
+
+function ensureAtlasPreviewMap() {
+  const el = document.getElementById("atlas-preview-map");
+  if (!el) return;
+  if (!atlasPreviewMap) {
+    atlasPreviewMap = L.map("atlas-preview-map", {
+      center: [-8.1178, -34.9675],
+      zoom: 14,
+      zoomControl: true
+    });
+    const sat = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", { maxZoom: 19 });
+    const roads = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}", { maxZoom: 19, opacity: 0.9 });
+    L.layerGroup([sat, roads]).addTo(atlasPreviewMap);
+    atlasPreviewGroup = L.layerGroup().addTo(atlasPreviewMap);
+    // Carrega o contorno base de Dois Carneiros como referência no preview do Atlas
+    fetch("./data/dois-carneiros.kml")
+      .then((r) => (r.ok ? r.text() : ""))
+      .then((txt) => {
+        if (!txt) return;
+        const gj = parseKmlStringToGeoJsonAdmin(txt);
+        L.geoJSON(gj, { style: { color: "#ef4444", weight: 2.5, fill: false }, interactive: false }).addTo(atlasPreviewMap);
+      })
+      .catch(() => {});
+  }
+  setTimeout(() => {
+    atlasPreviewMap?.invalidateSize();
+    renderAtlasPreviewLayers();
+  }, 150);
+}
+
+async function renderAtlasPreviewLayers() {
+  if (!atlasPreviewMap || !atlasPreviewGroup) return;
+  atlasPreviewGroup.clearLayers();
+
+  for (const layer of atlasLayersList) {
+    if (String(layer.ativo || "SIM").toUpperCase() !== "SIM") continue;
+    try {
+      let gj = null;
+      if (layer.geojson_inline) {
+        gj = JSON.parse(layer.geojson_inline);
+      } else if (layer.kml_url) {
+        const res = await fetch(layer.kml_url);
+        if (res.ok) {
+          const txt = await res.text();
+          gj = txt.trim().startsWith("{") ? JSON.parse(txt) : parseKmlStringToGeoJsonAdmin(txt);
+        }
+      }
+      if (!gj) continue;
+      const color = layer.cor || "#e67e22";
+      const fillOpacity = Math.min(0.9, Math.max(0.1, Number(layer.opacidade) || 0.35));
+      L.geoJSON(gj, {
+        style: { color, weight: 2.5, fillColor: color, fillOpacity },
+        pointToLayer: (_, latlng) => L.circleMarker(latlng, { radius: 6, fillColor: color, color: "#fff", weight: 1.5, fillOpacity: 0.9 })
+      })
+        .bindPopup(`<strong>${escapeHtml(layer.nome)}</strong><br/>${escapeHtml(layer.grupo || "")}`)
+        .addTo(atlasPreviewGroup);
+    } catch (_) {}
+  }
+}
+
+function syncAtlasCommunityOptions() {
+  const sel = document.getElementById("atlas-comm");
+  if (!sel) return;
+  const all = getAllCommunitiesMeta();
+  const atlasComms = all.filter((c) => c.secao === "atlas" || c.id === "dois-carneiros");
+  const list = atlasComms.length ? atlasComms : all;
+  const prev = sel.value || "dois-carneiros";
+  sel.innerHTML = list.map((c) => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)}</option>`).join("");
+  if (list.some((c) => c.id === prev)) sel.value = prev;
+}
+
+function renderAtlasLayersAdminList() {
+  syncAtlasCommunityOptions();
+  const countBadge = document.getElementById("nav-atlas-count");
+  const countLabel = document.getElementById("atlas-layers-count-label");
+  const ul = document.getElementById("atlas-layers-list");
+  if (countBadge) countBadge.textContent = String(atlasLayersList.length);
+  if (countLabel) countLabel.textContent = `${atlasLayersList.length} camada(s) temática(s) cadastrada(s)`;
+  if (!ul) return;
+
+  if (!atlasLayersList.length) {
+    ul.innerHTML =
+      "<li>Nenhuma camada temática adicional cadastrada ainda. Use o formulário ao lado para adicionar o primeiro layer do Atlas Interativo!</li>";
+    renderAtlasPreviewLayers();
+    return;
+  }
+
+  ul.innerHTML = atlasLayersList
+    .map((layer) => {
+      const isAtivo = String(layer.ativo || "SIM").toUpperCase() === "SIM";
+      const srcTag = layer.kml_url ? "Link KML/GeoJSON" : "Arquivo embutido";
+      return `
+        <li class="priority-item">
+          <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+            <span class="atlas-layer-swatch" style="background:${escapeHtml(layer.cor || "#e67e22")}"></span>
+            <div style="min-width:0;">
+              <strong>${escapeHtml(layer.nome)}</strong>
+              <span style="display:block;font-size:0.71rem;color:#94a3b8;">
+                ${escapeHtml(layer.grupo || "Temático")} • ${escapeHtml(layer.comunidade_id)} • ${srcTag}
+              </span>
+            </div>
+          </div>
+          <div style="display:flex;gap:6px;flex-shrink:0;">
+            <button type="button" class="btn btn-sm ${isAtivo ? "btn-outline" : "btn-primary"} btn-atlas-toggle" data-id="${escapeHtml(layer.id)}" data-next="${isAtivo ? "NAO" : "SIM"}">
+              ${isAtivo ? "Ocultar" : "Ativar"}
+            </button>
+            <button type="button" class="btn btn-sm btn-ghost btn-atlas-delete" data-id="${escapeHtml(layer.id)}" title="Excluir camada">
+              &times;
+            </button>
+          </div>
+        </li>
+      `;
+    })
+    .join("");
+
+  ul.querySelectorAll(".btn-atlas-toggle").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const id = btn.dataset.id;
+      const ativo = btn.dataset.next;
+      if (sessionMode === "cloud") {
+        try {
+          const res = await fetch(cloudConfig.url, {
+            method: "POST",
+            headers: { "Content-Type": "text/plain;charset=utf-8" },
+            body: JSON.stringify({ action: "admin_toggle_atlas_layer", admin_token: cloudConfig.token, id, ativo })
+          });
+          const data = await res.json();
+          if (data.status !== "ok") throw new Error(data.message || "Erro ao atualizar camada.");
+          atlasLayersList = data.atlas_layers || atlasLayersList;
+        } catch (err) {
+          showToast("Erro: " + err.message, 5000);
+          return;
+        }
+      } else {
+        const item = atlasLayersList.find((x) => x.id === id);
+        if (item) item.ativo = ativo;
+        try { localStorage.setItem(LOCAL_ATLAS_LAYERS_KEY, JSON.stringify(atlasLayersList)); } catch (_) {}
+      }
+      renderAtlasLayersAdminList();
+      showToast(`Camada ${ativo === "SIM" ? "ativada no Atlas" : "ocultada"}!`);
+    });
+  });
+
+  ul.querySelectorAll(".btn-atlas-delete").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const id = btn.dataset.id;
+      if (sessionMode === "cloud") {
+        try {
+          const res = await fetch(cloudConfig.url, {
+            method: "POST",
+            headers: { "Content-Type": "text/plain;charset=utf-8" },
+            body: JSON.stringify({ action: "admin_delete_atlas_layer", admin_token: cloudConfig.token, id })
+          });
+          const data = await res.json();
+          if (data.status !== "ok") throw new Error(data.message || "Erro ao remover camada.");
+          atlasLayersList = data.atlas_layers || atlasLayersList;
+        } catch (err) {
+          showToast("Erro: " + err.message, 5000);
+          return;
+        }
+      } else {
+        atlasLayersList = atlasLayersList.filter((x) => x.id !== id);
+        try { localStorage.setItem(LOCAL_ATLAS_LAYERS_KEY, JSON.stringify(atlasLayersList)); } catch (_) {}
+      }
+      renderAtlasLayersAdminList();
+      showToast("Camada removida do Atlas.");
+    });
+  });
+
+  renderAtlasPreviewLayers();
+}
+
+function initAtlasManager() {
+  const opRange = document.getElementById("atlas-opacidade");
+  const opVal = document.getElementById("atlas-op-val");
+  opRange?.addEventListener("input", () => {
+    if (opVal) opVal.textContent = `${opRange.value}%`;
+  });
+
+  const fileInput = document.getElementById("atlas-file-input");
+  const fileStatus = document.getElementById("atlas-file-status");
+  fileInput?.addEventListener("change", async (e) => {
+    pendingAtlasGeoJsonText = "";
+    const file = e.target.files?.[0];
+    if (!file) {
+      if (fileStatus) fileStatus.textContent = "";
+      return;
+    }
+    try {
+      const raw = await file.text();
+      const gj = file.name.toLowerCase().endsWith(".kml")
+        ? parseKmlStringToGeoJsonAdmin(raw)
+        : JSON.parse(raw);
+      const compact = JSON.stringify(gj);
+      if (compact.length > 46000) {
+        if (fileStatus) {
+          fileStatus.textContent = `Arquivo convertido tem ${(compact.length / 1024).toFixed(1)} KB (limite direto na célula: 45 KB). Hospede e cole o link HTTPS abaixo.`;
+        }
+        return;
+      }
+      pendingAtlasGeoJsonText = compact;
+      if (fileStatus) {
+        fileStatus.textContent = `Pronto: "${file.name}" (${gj.features?.length || 1} feições • ${(compact.length / 1024).toFixed(1)} KB).`;
+      }
+      const nomeInput = document.getElementById("atlas-nome");
+      if (nomeInput && !nomeInput.value.trim()) {
+        nomeInput.value = file.name.replace(/\.(kml|geojson|json)$/i, "").replace(/[_-]+/g, " ");
+      }
+    } catch (_) {
+      if (fileStatus) fileStatus.textContent = "Erro ao ler arquivo KML/GeoJSON.";
+    }
+  });
+
+  document.getElementById("form-atlas-layer")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const errEl = document.getElementById("atlas-form-error");
+    errEl?.classList.add("hidden");
+
+    const comunidade_id = document.getElementById("atlas-comm").value || "dois-carneiros";
+    const grupo = document.getElementById("atlas-grupo").value;
+    const nome = document.getElementById("atlas-nome").value.trim();
+    const cor = document.getElementById("atlas-cor").value || "#e67e22";
+    const opacidade = (Number(document.getElementById("atlas-opacidade").value) || 35) / 100;
+    const kml_url = document.getElementById("atlas-kml-url").value.trim();
+    const descricao = document.getElementById("atlas-desc").value.trim();
+
+    if (nome.length < 2) {
+      errEl.textContent = "Informe o nome da camada temática.";
+      errEl.classList.remove("hidden");
+      return;
+    }
+    if (!kml_url && !pendingAtlasGeoJsonText) {
+      errEl.textContent = "Envie um arquivo .kml/.geojson ou informe um link HTTPS.";
+      errEl.classList.remove("hidden");
+      return;
+    }
+
+    const submitBtn = document.getElementById("btn-submit-atlas-layer");
+    submitBtn.disabled = true;
+    submitBtn.textContent = "Publicando...";
+
+    const payload = {
+      id: "atlas-" + Date.now().toString(36),
+      comunidade_id,
+      nome,
+      grupo,
+      cor,
+      opacidade,
+      kml_url,
+      geojson_inline: pendingAtlasGeoJsonText,
+      descricao,
+      ativo: "SIM"
+    };
+
+    try {
+      if (sessionMode === "cloud") {
+        const res = await fetch(cloudConfig.url, {
+          method: "POST",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify(Object.assign({ action: "admin_save_atlas_layer", admin_token: cloudConfig.token }, payload))
+        });
+        const data = await res.json();
+        if (data.status !== "ok") {
+          throw new Error(data.message || "Atualize o Code.gs para v6.1.0 para publicar camadas do Atlas na nuvem.");
+        }
+        atlasLayersList = data.atlas_layers || atlasLayersList;
+      } else {
+        atlasLayersList.unshift(payload);
+        try { localStorage.setItem(LOCAL_ATLAS_LAYERS_KEY, JSON.stringify(atlasLayersList)); } catch (_) {}
+      }
+
+      e.target.reset();
+      pendingAtlasGeoJsonText = "";
+      if (fileStatus) fileStatus.textContent = "";
+      if (opVal) opVal.textContent = "35%";
+      renderAtlasLayersAdminList();
+      showToast(`Layer "${nome}" publicado no Atlas Interativo!`, 4500);
+    } catch (err) {
+      errEl.textContent = err.message || "Erro ao publicar layer.";
+      errEl.classList.remove("hidden");
+    } finally {
+      submitBtn.disabled = false;
+      submitBtn.textContent = "Publicar Layer no Atlas Interativo";
+    }
+  });
 }

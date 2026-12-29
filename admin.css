@@ -882,3 +882,254 @@ html, body {
 .csv-progress-wrap {
   margin: 10px 0;
 }
+
+
+/* ============================================================================
+   LAYOUT ORGANIZADO POR ZONAS (SIDEBAR LATERAL + CARDS DE FERRAMENTAS + ATLAS)
+   ============================================================================ */
+.version-badge {
+  display: inline-block;
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(59, 130, 246, 0.18);
+  color: #93c5fd;
+  border: 1px solid rgba(59, 130, 246, 0.35);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.admin-shell {
+  display: grid;
+  grid-template-columns: 236px 1fr;
+  min-height: calc(100vh - 68px);
+}
+
+.admin-sidebar-nav {
+  background: #131d31;
+  border-right: 1px solid var(--border);
+  padding: 16px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  position: sticky;
+  top: 68px;
+  height: calc(100vh - 68px);
+  overflow-y: auto;
+}
+
+.nav-group-label {
+  font-size: 0.66rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #64748b;
+  padding: 12px 10px 4px;
+}
+
+.nav-group-label:first-child {
+  padding-top: 2px;
+}
+
+.side-nav-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 11px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #cbd5e1;
+  font-size: 0.84rem;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+}
+
+.side-nav-btn:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: #ffffff;
+}
+
+.side-nav-btn.active {
+  background: rgba(230, 126, 34, 0.18);
+  border-color: rgba(230, 126, 34, 0.45);
+  color: #fdba74;
+}
+
+.side-nav-badge {
+  margin-left: auto;
+  font-size: 0.68rem;
+  font-weight: 800;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(230, 126, 34, 0.25);
+  color: #fed7aa;
+}
+
+.admin-view {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.section-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 16px 20px;
+  border-radius: var(--radius);
+  background: linear-gradient(135deg, rgba(30, 41, 59, 0.96), rgba(22, 32, 50, 0.96));
+  border: 1px solid var(--border);
+}
+
+.section-banner h2 {
+  margin: 0 0 4px;
+  font-size: 1.12rem;
+  color: #ffffff;
+}
+
+.section-banner p {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+.panel-pad {
+  padding: 16px;
+}
+
+.block-title {
+  margin: 0 0 12px;
+  font-size: 0.82rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+
+.tools-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+}
+
+.tools-cards-4 {
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.tool-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.tool-card-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.tool-icon-orange { background: rgba(230, 126, 34, 0.18); color: #fb923c; }
+.tool-icon-blue   { background: rgba(59, 130, 246, 0.18); color: #60a5fa; }
+.tool-icon-green  { background: rgba(34, 197, 94, 0.18); color: #4ade80; }
+.tool-icon-purple { background: rgba(168, 85, 247, 0.18); color: #c084fc; }
+
+.tool-card-body h3 {
+  margin: 0 0 5px;
+  font-size: 0.94rem;
+  color: #ffffff;
+}
+
+.tool-card-body p {
+  margin: 0 0 12px;
+  font-size: 0.78rem;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.analytics-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 16px;
+}
+
+.atlas-workspace-grid {
+  display: grid;
+  grid-template-columns: 430px 1fr;
+  gap: 16px;
+  align-items: start;
+}
+
+.atlas-preview-map {
+  width: 100%;
+  height: 300px;
+  background: #0b1220;
+}
+
+.atlas-layer-swatch {
+  width: 13px;
+  height: 13px;
+  border-radius: 4px;
+  border: 1.5px solid #ffffff;
+  flex-shrink: 0;
+}
+
+@media (max-width: 1120px) {
+  .tools-cards-4 {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .atlas-workspace-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 900px) {
+  .admin-shell {
+    grid-template-columns: 1fr;
+  }
+  .admin-sidebar-nav {
+    position: static;
+    height: auto;
+    flex-direction: row;
+    overflow-x: auto;
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+    padding: 8px 12px;
+  }
+  .nav-group-label {
+    display: none;
+  }
+  .side-nav-btn {
+    width: auto;
+    white-space: nowrap;
+  }
+  .tools-cards-grid,
+  .analytics-grid-2 {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media print {
+  .topbar,
+  .admin-sidebar-nav,
+  .tools-cards-grid {
+    display: none !important;
+  }
+  .admin-shell {
+    display: block !important;
+  }
+  .admin-view {
+    display: flex !important;
+  }
+}
