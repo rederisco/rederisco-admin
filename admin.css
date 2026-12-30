@@ -1337,3 +1337,55 @@ html, body {
 .switch-wrap input:checked + .switch-slider::before {
   transform: translateX(18px);
 }
+
+
+/* ============================================================================
+   ABA DEDICADA: CONTROLES DO APP (GERAL, POR COMUNIDADE E POR ABA)
+   ============================================================================ */
+.controls-switch-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.control-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  cursor: pointer;
+  user-select: none;
+  transition: border-color 0.16s ease, background-color 0.16s ease;
+}
+
+.control-switch-row:hover {
+  border-color: rgba(230, 126, 34, 0.45);
+}
+
+.control-switch-row.is-off {
+  border-color: rgba(239, 68, 68, 0.42);
+  background: rgba(127, 29, 29, 0.18);
+}
+
+.control-switch-row strong {
+  display: block;
+  font-size: 0.85rem;
+  color: #f8fafc;
+}
+
+.control-switch-row small {
+  display: block;
+  margin-top: 2px;
+  font-size: 0.74rem;
+  color: var(--muted);
+  line-height: 1.35;
+}
+
+.control-switch-master {
+  background: rgba(15, 23, 42, 0.75);
+  border-width: 1.5px;
+}

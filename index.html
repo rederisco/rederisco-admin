@@ -143,6 +143,11 @@
         </button>
 
         <div class="nav-group-label">Ferramentas &amp; Dados</div>
+        <button type="button" class="side-nav-btn" data-section="view-controles">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+          <span>Controles do App</span>
+        </button>
+
         <button type="button" class="side-nav-btn" data-section="view-exportacao">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
           <span>Exportação, Boletim &amp; BI</span>
@@ -180,17 +185,9 @@
               <p>Acompanhe os registros em tempo real, valide coordenadas GPS e atualize o Status do Ciclo.</p>
             </div>
             <div class="banner-right-controls">
-              <label class="public-toggle-pill" title="Quando desativado, o botão + e a opção Registrar somem para o público em todas as comunidades">
-                <span class="public-toggle-text">
-                  <strong>Adição Pública de Pontos</strong>
-                  <small id="public-submissions-state-label">Ativada no app</small>
-                </span>
-                <span class="switch-wrap">
-                  <input id="toggle-public-submissions" type="checkbox" checked />
-                  <span class="switch-slider"></span>
-                </span>
-              </label>
-
+              <button id="btn-goto-controles" type="button" class="btn btn-outline" title="Abrir aba dedicada de Controles do App">
+                <span id="quick-coleta-status">Coleta Pública: Ativada</span>
+              </button>
               <button id="btn-open-new-point" type="button" class="btn btn-primary">
                 + Novo Ponto (Padronizado)
               </button>
@@ -575,6 +572,64 @@
         </div>
 
         <!-- ==================================================================
+             ZONA 3B: CONTROLES DO APP (ATIVAR/DESATIVAR COLETA GERAL, POR COMUNIDADE E POR ABA)
+             ================================================================== -->
+        <div id="view-controles" class="admin-view hidden">
+          <div class="section-banner">
+            <div>
+              <h2>Controles do Aplicativo Público</h2>
+              <p>Ative ou desative remotamente a adição de pontos (geral ou por comunidade/projeto) e a visibilidade das abas do app — reflete ao vivo sem precisar atualizar o APK.</p>
+            </div>
+            <button id="btn-save-all-controls" type="button" class="btn btn-primary">
+              Sincronizar Alterações
+            </button>
+          </div>
+
+          <!-- Bloco 1: Chave Mestra Global -->
+          <section class="panel panel-pad">
+            <h3 class="block-title">1. Chave Mestra Global — Adição Pública de Pontos</h3>
+            <label class="control-switch-row control-switch-master" id="master-submission-card">
+              <div>
+                <strong>Permitir adição pública de pontos em todo o aplicativo</strong>
+                <small id="public-submissions-state-label">Ativada — o botão laranja '+' e o atalho Registrar aparecem para o público nas comunidades habilitadas abaixo.</small>
+              </div>
+              <span class="switch-wrap">
+                <input id="toggle-public-submissions" type="checkbox" checked />
+                <span class="switch-slider"></span>
+              </span>
+            </label>
+          </section>
+
+          <section class="analytics-grid-2">
+            <!-- Bloco 2: Controle Individual por Comunidade / Projeto -->
+            <div class="panel">
+              <div class="panel-header">
+                <div>
+                  <h2>2. Adição de Pontos por Comunidade / Projeto</h2>
+                  <span class="panel-hint">Escolha exatamente em quais territórios o público pode marcar novos pinos</span>
+                </div>
+              </div>
+              <div class="panel-pad">
+                <div id="controls-communities-list" class="controls-switch-list"></div>
+              </div>
+            </div>
+
+            <!-- Bloco 3: Controle de Abas e Recursos Visíveis no App -->
+            <div class="panel">
+              <div class="panel-header">
+                <div>
+                  <h2>3. Visibilidade de Abas &amp; Recursos no App</h2>
+                  <span class="panel-hint">Oculte ou reative abas da barra inferior e ferramentas do aplicativo público</span>
+                </div>
+              </div>
+              <div class="panel-pad">
+                <div id="controls-tabs-list" class="controls-switch-list"></div>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <!-- ==================================================================
              ZONA 4: FERRAMENTAS DE EXPORTAÇÃO, BOLETIM, BACKUP & ANÁLISE BI
              ================================================================== -->
         <div id="view-exportacao" class="admin-view hidden">
@@ -614,9 +669,9 @@
                 <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"></polyline><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path><rect x="6" y="14" width="12" height="8"></rect></svg>
               </div>
               <div class="tool-card-body">
-                <h3>Boletim Executivo (PDF)</h3>
-                <p>Gera o relatório formatado com indicadores e gráficos pronto para salvar em PDF.</p>
-                <button id="btn-print-boletim" type="button" class="btn btn-primary">Gerar Boletim PDF</button>
+                <h3>Boletim Técnico-Territorial (PDF)</h3>
+                <p>Gera boletim A4 com diagnóstico analítico (IA), gráficos SVG de fluxo/horários e cruzamento com dados de clima.</p>
+                <button id="btn-print-boletim" type="button" class="btn btn-primary">Configurar &amp; Gerar Boletim</button>
               </div>
             </article>
 
@@ -936,6 +991,68 @@
     </div>
   </div>
 
+  <!-- MODAL 4: CONFIGURADOR DO BOLETIM TÉCNICO-TERRITORIAL (IA + GRÁFICOS + CLIMA) -->
+  <div id="modal-boletim-config" class="admin-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-bol-title">
+    <div class="admin-modal-card">
+      <div class="admin-modal-header">
+        <div>
+          <h2 id="modal-bol-title">Gerar Boletim Técnico-Territorial</h2>
+          <p class="panel-hint">Documento editorial A4 com diagnóstico analítico, fluxo de pontos, horários e cruzamento pluviométrico (Open-Meteo).</p>
+        </div>
+        <button type="button" class="btn btn-sm btn-ghost" data-close-modal="modal-boletim-config">&times;</button>
+      </div>
+      <form id="form-boletim-config" class="admin-modal-body">
+        <div class="form-grid-2">
+          <div class="field-group">
+            <label for="bol-scope">Escopo (Projeto ou Comunidade) *</label>
+            <select id="bol-scope" class="select-ctrl" style="width:100%;">
+              <option value="all">Projeto RedeRisco (Consolidado)</option>
+            </select>
+          </div>
+          <div class="field-group">
+            <label for="bol-period">Período dos Dados</label>
+            <select id="bol-period" class="select-ctrl" style="width:100%;">
+              <option value="0">Base Completa (Todo histórico)</option>
+              <option value="7">Últimos 7 dias</option>
+              <option value="30">Últimos 30 dias</option>
+              <option value="90">Últimos 90 dias</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-grid-2">
+          <div class="field-group">
+            <label for="bol-category">Filtrar por Categoria</label>
+            <select id="bol-category" class="select-ctrl" style="width:100%;">
+              <option value="all">Todas as categorias</option>
+            </select>
+          </div>
+          <div class="field-group">
+            <label for="bol-status">Filtrar por Status do Ciclo</label>
+            <select id="bol-status" class="select-ctrl" style="width:100%;">
+              <option value="all">Todos os status</option>
+              <option value="pendentes">Somente Pendentes (Registrado + Confirmado)</option>
+              <option value="Encaminhado">Somente Encaminhados</option>
+              <option value="Resolvido">Somente Resolvidos</option>
+            </select>
+          </div>
+        </div>
+        <div class="field-group">
+          <label for="bol-title">Título / Edição do Boletim</label>
+          <input id="bol-title" type="text" value="Boletim Técnico-Territorial RedeRisco" maxlength="100" />
+        </div>
+        <div class="field-group">
+          <label for="bol-author">Coordenação / Responsável Técnico</label>
+          <input id="bol-author" type="text" value="GEOTEC / PPGEO / UFPE" maxlength="90" />
+        </div>
+        <div id="bol-form-error" class="auth-error hidden" role="alert"></div>
+        <div class="admin-modal-footer">
+          <button type="button" class="btn btn-ghost" data-close-modal="modal-boletim-config">Cancelar</button>
+          <button id="btn-generate-boletim-now" type="submit" class="btn btn-primary">Gerar Boletim (Prévia + PDF)</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <div id="admin-toast" class="admin-toast hidden" role="status" aria-live="polite"></div>
 
   <script
@@ -945,6 +1062,7 @@
   ></script>
   <script src="https://unpkg.com/geotiff@2.1.3/dist-browser/geotiff.js" crossorigin=""></script>
   <script src="./rasterEngine.js"></script>
+  <script src="./boletimEngine.js"></script>
   <script src="./admin.js"></script>
 </body>
 </html>
