@@ -668,6 +668,17 @@ function initDashboardControls() {
     document.querySelector('.side-nav-btn[data-section="view-controles"]')?.click();
   });
 
+  document.getElementById("filter-audit-type")?.addEventListener("change", renderAuditLogPanel);
+  document.getElementById("btn-refresh-audit")?.addEventListener("click", async () => {
+    if (sessionMode !== "cloud") {
+      showToast("Conecte no modo Google Sheets (Nuvem) para puxar o AuditLog ao vivo.", 4000);
+      return;
+    }
+    showToast("Atualizando AuditLog e pesquisadores da nuvem...", 2200);
+    await loadAllData();
+    renderAll();
+  });
+
   document.getElementById("btn-logout").addEventListener("click", () => {
     sessionStorage.removeItem(SESSION_KEY);
     document.getElementById("admin-app").classList.add("hidden");
@@ -805,21 +816,65 @@ function renderKpisAndAnalytics() {
   renderBackupStatus();
   renderResearchersAdminList();
 
-  // AuditLog
+  // AuditLog completo com data/hora, filtro e destaque para pesquisadores
+  renderAuditLogPanel();
+}
+
+function renderAuditLogPanel() {
   const auditUl = document.getElementById("audit-log-list");
-  if (!auditEntries.length) {
-    auditUl.innerHTML = "<li>Nenhuma alteração registrada nesta sessão.</li>";
-  } else {
-    auditUl.innerHTML = auditEntries
-      .slice(0, 12)
-      .map(
-        (a) =>
-          `<li><strong>${escapeHtml(a.Acao || a.acao)}</strong> (${escapeHtml(a.Ponto_ID || a.ponto_id)}): ${escapeHtml(
-            a.Valor_Anterior || a.anterior || ""
-          )} → <strong>${escapeHtml(a.Valor_Novo || a.novo || "")}</strong></li>`
-      )
-      .join("");
+  if (!auditUl) return;
+
+  if (sessionMode !== "cloud" && !auditEntries.length) {
+    auditUl.innerHTML =
+      '<li>Você está no <strong>Modo Local</strong>. Os logins e ações de pesquisadores ficam gravados na nuvem (aba <code>AuditLog</code> do Google Sheets). Entre no modo <strong>Google Sheets (Nuvem)</strong> para visualizar em tempo real.</li>';
+    return;
   }
+
+  const filterType = document.getElementById("filter-audit-type")?.value || "all";
+  const filtered = auditEntries.filter((a) => {
+    const act = String(a.Acao || a.acao || "").toUpperCase();
+    const isRes = act.includes("PESQUISADOR");
+    if (filterType === "researcher") return isRes;
+    if (filterType === "admin") return !isRes;
+    return true;
+  });
+
+  if (!filtered.length) {
+    auditUl.innerHTML = "<li>Nenhum registro de auditoria encontrado para este filtro.</li>";
+    return;
+  }
+
+  auditUl.innerHTML = filtered
+    .slice(0, 50)
+    .map((a) => {
+      const act = String(a.Acao || a.acao || "EVENTO");
+      const who = String(a.Ponto_ID || a.ponto_id || "");
+      const prev = String(a.Valor_Anterior || a.anterior || "");
+      const next = String(a.Valor_Novo || a.novo || "");
+      const obs = String(a.Observacao || a.obs || "");
+      const rawTs = a.Timestamp || a.timestamp || "";
+      let tsStr = "";
+      if (rawTs) {
+        const d = new Date(rawTs);
+        tsStr = !Number.isNaN(d.getTime()) ? d.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : String(rawTs).slice(0, 16);
+      }
+      const isRes = act.toUpperCase().includes("PESQUISADOR");
+      const badgeStyle = isRes
+        ? "background:rgba(59,130,246,0.2);color:#93c5fd;border:1px solid rgba(59,130,246,0.4);"
+        : "background:rgba(230,126,34,0.18);color:#fdba74;border:1px solid rgba(230,126,34,0.35);";
+
+      return `
+        <li style="display:flex;flex-direction:column;gap:3px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+            <span style="font-size:0.68rem;font-weight:800;padding:1px 7px;border-radius:999px;${badgeStyle}">${escapeHtml(act)}</span>
+            <span style="font-size:0.69rem;color:#94a3b8;">${escapeHtml(tsStr)}</span>
+          </div>
+          <div><strong>${escapeHtml(who)}</strong>${prev ? ` • ${escapeHtml(prev)}` : ""}${next ? ` → <strong>${escapeHtml(next)}</strong>` : ""}</div>
+          ${obs ? `<div style="font-size:0.71rem;color:#94a3b8;">${escapeHtml(obs)}</div>` : ""}
+        </li>
+      `;
+    })
+    .join("");
 }
 
 function renderBars(containerId, rows) {
@@ -2325,6 +2380,9 @@ function initSidebarNavigation() {
       }
       if (targetId === "view-controles") {
         renderAppControlsTab();
+      }
+      if (targetId === "view-equipe" && sessionMode === "cloud") {
+        loadAllData().then(() => renderAll());
       }
     });
   });

@@ -741,11 +741,19 @@
               <div class="panel-header">
                 <div>
                   <h2>Registro de Auditoria (AuditLog)</h2>
-                  <span class="panel-hint">Últimas ações administrativas e de pesquisadores</span>
+                  <span class="panel-hint">Últimas 50 ações de pesquisadores e coordenação (com data e hora)</span>
+                </div>
+                <div style="display:flex;gap:6px;align-items:center;">
+                  <select id="filter-audit-type" class="select-ctrl" aria-label="Filtrar tipo de auditoria">
+                    <option value="all">Todos os eventos</option>
+                    <option value="researcher">Só Pesquisadores</option>
+                    <option value="admin">Só Ações Admin</option>
+                  </select>
+                  <button id="btn-refresh-audit" type="button" class="btn btn-sm btn-outline">Atualizar</button>
                 </div>
               </div>
               <div class="panel-pad">
-                <ul id="audit-log-list" class="audit-list"></ul>
+                <ul id="audit-log-list" class="audit-list" style="max-height:460px;overflow-y:auto;"></ul>
               </div>
             </div>
           </section>
