@@ -179,9 +179,22 @@
               <h2>Mapa &amp; Curadoria de Ocorrências</h2>
               <p>Acompanhe os registros em tempo real, valide coordenadas GPS e atualize o Status do Ciclo.</p>
             </div>
-            <button id="btn-open-new-point" type="button" class="btn btn-primary">
-              + Novo Ponto (Padronizado)
-            </button>
+            <div class="banner-right-controls">
+              <label class="public-toggle-pill" title="Quando desativado, o botão + e a opção Registrar somem para o público em todas as comunidades">
+                <span class="public-toggle-text">
+                  <strong>Adição Pública de Pontos</strong>
+                  <small id="public-submissions-state-label">Ativada no app</small>
+                </span>
+                <span class="switch-wrap">
+                  <input id="toggle-public-submissions" type="checkbox" checked />
+                  <span class="switch-slider"></span>
+                </span>
+              </label>
+
+              <button id="btn-open-new-point" type="button" class="btn btn-primary">
+                + Novo Ponto (Padronizado)
+              </button>
+            </div>
           </div>
 
           <!-- KPIs Executivos -->

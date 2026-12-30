@@ -68,7 +68,9 @@ let toastTimer = null;
 
 const LOCAL_COMMUNITIES_KEY = "rederisco_admin_custom_communities";
 const LOCAL_ATLAS_LAYERS_KEY = "rederisco_admin_atlas_layers";
+const LOCAL_PUBLIC_SUBMISSIONS_KEY = "rederisco_public_submissions_enabled";
 let dynamicCommunities = [];
+let publicSubmissionsEnabledAdmin = true;
 let atlasLayersList = [];
 let atlasPreviewMap = null;
 let atlasPreviewGroup = null;
@@ -289,13 +291,26 @@ async function loadAllData() {
       researchersList = payload.pesquisadores || [];
       dynamicCommunities = Array.isArray(payload.comunidades) ? payload.comunidades : [];
       atlasLayersList = Array.isArray(payload.atlas_layers) ? payload.atlas_layers : [];
+      if (payload.config && typeof payload.config.public_submissions_enabled === "boolean") {
+        publicSubmissionsEnabledAdmin = payload.config.public_submissions_enabled;
+      } else {
+        publicSubmissionsEnabledAdmin = true;
+      }
+      renderPublicSubmissionsSwitch();
       backupInfo = payload.backup_info || backupInfo;
       const verBadge = document.getElementById("backend-version-badge");
       if (verBadge && payload.version) {
         verBadge.textContent = `Code.gs v${payload.version}`;
         verBadge.classList.remove("hidden");
       }
-      syncCommunitySelects();
+      try {
+    const rawPub = localStorage.getItem(LOCAL_PUBLIC_SUBMISSIONS_KEY);
+    publicSubmissionsEnabledAdmin = rawPub === null ? true : rawPub !== "false";
+  } catch (_) {
+    publicSubmissionsEnabledAdmin = true;
+  }
+  renderPublicSubmissionsSwitch();
+  syncCommunitySelects();
       renderCommunitiesAdminList();
       renderAtlasLayersAdminList();
       renderBackupStatus();
@@ -347,6 +362,13 @@ async function loadAllData() {
   } catch (_) {
     atlasLayersList = [];
   }
+  try {
+    const rawPub = localStorage.getItem(LOCAL_PUBLIC_SUBMISSIONS_KEY);
+    publicSubmissionsEnabledAdmin = rawPub === null ? true : rawPub !== "false";
+  } catch (_) {
+    publicSubmissionsEnabledAdmin = true;
+  }
+  renderPublicSubmissionsSwitch();
   syncCommunitySelects();
   renderCommunitiesAdminList();
   renderAtlasLayersAdminList();
@@ -603,6 +625,8 @@ function initDashboardControls() {
   document.getElementById("btn-panel-backup-now")?.addEventListener("click", triggerAdminBackup);
   document.getElementById("btn-panel-schedule-backup")?.addEventListener("click", activateDailyBackupTrigger);
   document.getElementById("btn-print-boletim")?.addEventListener("click", () => window.print());
+
+  document.getElementById("toggle-public-submissions")?.addEventListener("change", handleTogglePublicSubmissions);
 
   document.getElementById("btn-logout").addEventListener("click", () => {
     sessionStorage.removeItem(SESSION_KEY);
@@ -1629,7 +1653,14 @@ function renderCommunitiesAdminList() {
         if (target) target.ativo = next;
         try { localStorage.setItem(LOCAL_COMMUNITIES_KEY, JSON.stringify(dynamicCommunities)); } catch (_) {}
       }
-      syncCommunitySelects();
+      try {
+    const rawPub = localStorage.getItem(LOCAL_PUBLIC_SUBMISSIONS_KEY);
+    publicSubmissionsEnabledAdmin = rawPub === null ? true : rawPub !== "false";
+  } catch (_) {
+    publicSubmissionsEnabledAdmin = true;
+  }
+  renderPublicSubmissionsSwitch();
+  syncCommunitySelects();
       renderCommunitiesAdminList();
       showToast(`Comunidade ${next === "SIM" ? "ativada" : "desativada"}!`);
     });
@@ -1733,7 +1764,14 @@ function initAutomationModals() {
 
       e.target.reset();
       document.getElementById("modal-new-community")?.classList.add("hidden");
-      syncCommunitySelects();
+      try {
+    const rawPub = localStorage.getItem(LOCAL_PUBLIC_SUBMISSIONS_KEY);
+    publicSubmissionsEnabledAdmin = rawPub === null ? true : rawPub !== "false";
+  } catch (_) {
+    publicSubmissionsEnabledAdmin = true;
+  }
+  renderPublicSubmissionsSwitch();
+  syncCommunitySelects();
       renderCommunitiesAdminList();
       loadAllKmlBoundaries();
       renderAll();
@@ -1749,7 +1787,14 @@ function initAutomationModals() {
 
   // 2. MODAL IMPORTAR CSV DE OFICINAS PASSADAS (GEOCODIFICAÇÃO AUTOMÁTICA)
   document.getElementById("btn-open-csv-import")?.addEventListener("click", () => {
-    syncCommunitySelects();
+    try {
+    const rawPub = localStorage.getItem(LOCAL_PUBLIC_SUBMISSIONS_KEY);
+    publicSubmissionsEnabledAdmin = rawPub === null ? true : rawPub !== "false";
+  } catch (_) {
+    publicSubmissionsEnabledAdmin = true;
+  }
+  renderPublicSubmissionsSwitch();
+  syncCommunitySelects();
     document.getElementById("csv-form-status")?.classList.add("hidden");
     document.getElementById("modal-csv-import")?.classList.remove("hidden");
   });
@@ -1787,7 +1832,14 @@ function initAutomationModals() {
   const ptAltSel = document.getElementById("pt-altura");
 
   document.getElementById("btn-open-new-point")?.addEventListener("click", () => {
-    syncCommunitySelects();
+    try {
+    const rawPub = localStorage.getItem(LOCAL_PUBLIC_SUBMISSIONS_KEY);
+    publicSubmissionsEnabledAdmin = rawPub === null ? true : rawPub !== "false";
+  } catch (_) {
+    publicSubmissionsEnabledAdmin = true;
+  }
+  renderPublicSubmissionsSwitch();
+  syncCommunitySelects();
     document.getElementById("pt-form-status")?.classList.add("hidden");
     if (adminMap) {
       const c = adminMap.getCenter();
@@ -2786,4 +2838,71 @@ function initAtlasManager() {
       submitBtn.textContent = "Publicar Layer no Atlas Interativo";
     }
   });
+}
+
+
+// ============================================================================
+// CONTROLE REMOTO: ATIVAR / DESATIVAR ADIÇÃO PÚBLICA DE PONTOS NO APP
+// ============================================================================
+function renderPublicSubmissionsSwitch() {
+  const chk = document.getElementById("toggle-public-submissions");
+  const lbl = document.getElementById("public-submissions-state-label");
+  const pill = chk?.closest(".public-toggle-pill");
+  if (!chk) return;
+  chk.checked = Boolean(publicSubmissionsEnabledAdmin);
+  if (lbl) {
+    lbl.textContent = publicSubmissionsEnabledAdmin
+      ? "Ativada (público pode marcar pontos)"
+      : "Desativada (botão + oculto no app)";
+  }
+  if (pill) {
+    pill.classList.toggle("is-off", !publicSubmissionsEnabledAdmin);
+  }
+}
+
+async function handleTogglePublicSubmissions(e) {
+  const nextVal = Boolean(e.target.checked);
+  const prevVal = publicSubmissionsEnabledAdmin;
+  publicSubmissionsEnabledAdmin = nextVal;
+  renderPublicSubmissionsSwitch();
+
+  if (sessionMode === "cloud") {
+    try {
+      const res = await fetch(cloudConfig.url, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify({
+          action: "admin_set_config",
+          admin_token: cloudConfig.token,
+          public_submissions_enabled: nextVal
+        })
+      });
+      const data = await res.json();
+      if (data.status !== "ok") {
+        throw new Error(data.message || "Atualize o Code.gs para v6.3.0 para controlar a adição pública na nuvem.");
+      }
+      publicSubmissionsEnabledAdmin = Boolean(data.config?.public_submissions_enabled);
+      renderPublicSubmissionsSwitch();
+      showToast(
+        publicSubmissionsEnabledAdmin
+          ? "Adição pública de pontos ATIVADA no app!"
+          : "Adição pública de pontos DESATIVADA — o botão '+' sumiu para o público.",
+        4500
+      );
+    } catch (err) {
+      publicSubmissionsEnabledAdmin = prevVal;
+      renderPublicSubmissionsSwitch();
+      showToast("Erro: " + err.message, 5500);
+    }
+  } else {
+    try {
+      localStorage.setItem(LOCAL_PUBLIC_SUBMISSIONS_KEY, nextVal ? "true" : "false");
+    } catch (_) {}
+    showToast(
+      nextVal
+        ? "Modo Local: adição pública marcada como ATIVADA."
+        : "Modo Local: adição pública marcada como DESATIVADA (conecte à nuvem para aplicar em todos os celulares).",
+      4200
+    );
+  }
 }

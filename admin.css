@@ -1247,3 +1247,93 @@ html, body {
   font-weight: 700;
   color: #cbd5e1;
 }
+
+
+/* ============================================================================
+   SWITCH DE CONTROLE: ATIVAR / DESATIVAR ADIÇÃO PÚBLICA DE PONTOS NO APP
+   ============================================================================ */
+.banner-right-controls {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.public-toggle-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 12px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid var(--border);
+  cursor: pointer;
+  user-select: none;
+}
+
+.public-toggle-pill.is-off {
+  border-color: rgba(239, 68, 68, 0.55);
+  background: rgba(127, 29, 29, 0.28);
+}
+
+.public-toggle-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.public-toggle-text strong {
+  font-size: 0.78rem;
+  color: #f8fafc;
+}
+
+.public-toggle-text small {
+  font-size: 0.69rem;
+  color: #86efac;
+  font-weight: 700;
+}
+
+.public-toggle-pill.is-off .public-toggle-text small {
+  color: #fca5a5;
+}
+
+.switch-wrap {
+  position: relative;
+  width: 42px;
+  height: 24px;
+  flex-shrink: 0;
+}
+
+.switch-wrap input {
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+
+.switch-slider {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: #475569;
+  transition: background-color 0.2s ease;
+}
+
+.switch-slider::before {
+  content: "";
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  left: 3px;
+  top: 3px;
+  border-radius: 50%;
+  background: #ffffff;
+  transition: transform 0.2s ease;
+}
+
+.switch-wrap input:checked + .switch-slider {
+  background: #16a34a;
+}
+
+.switch-wrap input:checked + .switch-slider::before {
+  transform: translateX(18px);
+}
