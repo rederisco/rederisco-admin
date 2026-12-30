@@ -69,16 +69,31 @@ let toastTimer = null;
 const LOCAL_COMMUNITIES_KEY = "rederisco_admin_custom_communities";
 const LOCAL_ATLAS_LAYERS_KEY = "rederisco_admin_atlas_layers";
 const LOCAL_APP_CONFIG_KEY = "rederisco_admin_app_config";
+const SHARED_PUBLIC_CONFIG_KEY = "rederisco_remote_app_config";
+const LOCAL_CONTACTS_KEY = "rederisco_local_contacts";
 let dynamicCommunities = [];
+let contactsList = [];
+let pendingPopupImageBase64 = "";
 let appConfigAdmin = {
   public_submissions_enabled: true,
   submissions_by_community: {},
   tabs_enabled: {
     rede: true,
     atlas: true,
+    pmrr: true,
     planos: true,
     hexaclima: true,
     confirmacoes: true
+  },
+  welcome_popup: {
+    mode: "default",
+    badge: "",
+    title: "Bem-vindo ao RedeRisco!",
+    body: "Conectar para Prevenir. Ajude a mapear áreas de risco e fortalecer nossas comunidades.",
+    image_url: "",
+    cta_text: "Mapear!",
+    cta_url: "",
+    updated_at: ""
   }
 };
 let atlasLayersList = [];
@@ -136,6 +151,8 @@ document.addEventListener("DOMContentLoaded", () => {
   initDashboardControls();
   initAutomationModals();
   initAtlasManager();
+  initPopupConfigManager();
+  initContactsManager();
   tryRestoreSession();
 });
 
@@ -301,39 +318,28 @@ async function loadAllData() {
       researchersList = payload.pesquisadores || [];
       dynamicCommunities = Array.isArray(payload.comunidades) ? payload.comunidades : [];
       atlasLayersList = Array.isArray(payload.atlas_layers) ? payload.atlas_layers : [];
+      contactsList = Array.isArray(payload.contatos) ? payload.contatos : [];
       if (payload.config && typeof payload.config === "object") {
         appConfigAdmin = {
           public_submissions_enabled: payload.config.public_submissions_enabled !== false,
           submissions_by_community: Object.assign({}, payload.config.submissions_by_community || {}),
           tabs_enabled: Object.assign(
-            { rede: true, atlas: true, planos: true, hexaclima: true, confirmacoes: true },
+            { rede: true, atlas: true, pmrr: true, planos: true, hexaclima: true, confirmacoes: true },
             payload.config.tabs_enabled || {}
-          )
+          ),
+          welcome_popup: Object.assign({}, appConfigAdmin.welcome_popup, payload.config.welcome_popup || {})
         };
       }
       renderAppControlsTab();
+      syncPopupEditorFromConfig();
+      renderContactsTab();
       backupInfo = payload.backup_info || backupInfo;
       const verBadge = document.getElementById("backend-version-badge");
       if (verBadge && payload.version) {
         verBadge.textContent = `Code.gs v${payload.version}`;
         verBadge.classList.remove("hidden");
       }
-      try {
-    const rawCfg = localStorage.getItem(LOCAL_APP_CONFIG_KEY);
-    if (rawCfg) {
-      const parsed = JSON.parse(rawCfg);
-      appConfigAdmin = {
-        public_submissions_enabled: parsed.public_submissions_enabled !== false,
-        submissions_by_community: Object.assign({}, parsed.submissions_by_community || {}),
-        tabs_enabled: Object.assign(
-          { rede: true, atlas: true, planos: true, hexaclima: true, confirmacoes: true },
-          parsed.tabs_enabled || {}
-        )
-      };
-    }
-  } catch (_) {}
-  renderAppControlsTab();
-  syncCommunitySelects();
+      syncCommunitySelects();
       renderCommunitiesAdminList();
       renderAtlasLayersAdminList();
       renderBackupStatus();
@@ -393,13 +399,22 @@ async function loadAllData() {
         public_submissions_enabled: parsed.public_submissions_enabled !== false,
         submissions_by_community: Object.assign({}, parsed.submissions_by_community || {}),
         tabs_enabled: Object.assign(
-          { rede: true, atlas: true, planos: true, hexaclima: true, confirmacoes: true },
+          { rede: true, atlas: true, pmrr: true, planos: true, hexaclima: true, confirmacoes: true },
           parsed.tabs_enabled || {}
-        )
+        ),
+        welcome_popup: Object.assign({}, appConfigAdmin.welcome_popup, parsed.welcome_popup || {})
       };
     }
   } catch (_) {}
+  try {
+    const rawLocalContacts = localStorage.getItem(LOCAL_CONTACTS_KEY);
+    contactsList = rawLocalContacts ? JSON.parse(rawLocalContacts) : [];
+  } catch (_) {
+    contactsList = [];
+  }
   renderAppControlsTab();
+  syncPopupEditorFromConfig();
+  renderContactsTab();
   syncCommunitySelects();
   renderCommunitiesAdminList();
   renderAtlasLayersAdminList();
@@ -2381,6 +2396,19 @@ function initSidebarNavigation() {
       if (targetId === "view-controles") {
         renderAppControlsTab();
       }
+      if (targetId === "view-popup") {
+        syncPopupEditorFromConfig();
+      }
+      if (targetId === "view-contato") {
+        if (sessionMode === "cloud") {
+          loadAllData().then(() => renderContactsTab());
+        } else {
+          try {
+            contactsList = JSON.parse(localStorage.getItem(LOCAL_CONTACTS_KEY) || "[]");
+          } catch (_) {}
+          renderContactsTab();
+        }
+      }
       if (targetId === "view-equipe" && sessionMode === "cloud") {
         loadAllData().then(() => renderAll());
       }
@@ -2983,6 +3011,7 @@ function initAtlasManager() {
 const APP_TABS_META = [
   { key: "rede", title: "Aba Rede de Comunidades", desc: "Botão com morfing das comunidades na barra inferior." },
   { key: "atlas", title: "Aba Atlas Interativo Dois Carneiros", desc: "Botão de acesso direto ao Atlas Interativo na barra inferior." },
+  { key: "pmrr", title: "Aba PMRR (Jaboatão e Olinda)", desc: "Botão PMRR com setores de risco e mapas temáticos na barra inferior." },
   { key: "planos", title: "Aba Planos de Ação Comunitário", desc: "Aba de Planos de Ação na barra inferior." },
   { key: "hexaclima", title: "Botão HexaClima", desc: "Atalho de monitoramento HexaClima no card flutuante e menu completo." },
   { key: "confirmacoes", title: "Validação Comunitária (\"Eu confirmo\")", desc: "Botão de confirmação nos popups dos pontos no mapa." }
@@ -3107,9 +3136,272 @@ async function persistAppConfigAdmin() {
   } else {
     try {
       localStorage.setItem(LOCAL_APP_CONFIG_KEY, JSON.stringify(appConfigAdmin));
+      localStorage.setItem(SHARED_PUBLIC_CONFIG_KEY, JSON.stringify(appConfigAdmin));
     } catch (_) {}
-    showToast("Controles salvos no Modo Local (conecte ao Google Sheets para aplicar nos celulares).", 3600);
+    showToast("Controles salvos no Modo Local (reflete em localhost:8080; conecte ao Google Sheets para aplicar nos celulares).", 3600);
   }
+}
+
+// ============================================================================
+// ABA DEDICADA: POP-UP DE INÍCIO (BOAS-VINDAS PADRÃO OU ANÚNCIO/EVENTO) — v7.1.0
+// ============================================================================
+function getPopupConfigFromForm() {
+  const mode = document.querySelector('input[name="popup-mode"]:checked')?.value || "default";
+  return {
+    mode,
+    badge: (document.getElementById("popup-badge")?.value || "").trim(),
+    title: (document.getElementById("popup-title")?.value || "").trim() || "Bem-vindo ao RedeRisco!",
+    body:
+      (document.getElementById("popup-body")?.value || "").trim() ||
+      "Conectar para Prevenir. Ajude a mapear áreas de risco e fortalecer nossas comunidades.",
+    cta_text: (document.getElementById("popup-cta-text")?.value || "").trim() || "Entendi",
+    cta_url: (document.getElementById("popup-cta-url")?.value || "").trim(),
+    image_url: (document.getElementById("popup-image-url")?.value || "").trim(),
+    image_base64: pendingPopupImageBase64 || "",
+    updated_at: new Date().toISOString()
+  };
+}
+
+function updatePopupPreviewCard() {
+  const cfg = getPopupConfigFromForm();
+  const customBox = document.getElementById("popup-custom-fields");
+  const prevCard = document.getElementById("popup-preview-card");
+  const offNote = document.getElementById("popup-preview-off-note");
+  const prevLogo = document.getElementById("prev-popup-logo");
+  const prevBanner = document.getElementById("prev-popup-banner");
+  const prevBadge = document.getElementById("prev-popup-badge");
+  const prevTitle = document.getElementById("prev-popup-title");
+  const prevBody = document.getElementById("prev-popup-body");
+  const prevLink = document.getElementById("prev-popup-link");
+  const prevCta = document.getElementById("prev-popup-cta");
+
+  document.querySelectorAll(".popup-mode-card").forEach((c) => {
+    c.classList.toggle("active", c.dataset.popupModeCard === cfg.mode);
+  });
+  customBox?.classList.toggle("hidden", cfg.mode !== "custom");
+
+  if (cfg.mode === "off") {
+    prevCard?.classList.add("hidden");
+    offNote?.classList.remove("hidden");
+    return;
+  }
+  prevCard?.classList.remove("hidden");
+  offNote?.classList.add("hidden");
+
+  if (cfg.mode === "default") {
+    prevLogo?.classList.remove("hidden");
+    prevBanner?.classList.add("hidden");
+    prevBadge?.classList.add("hidden");
+    prevLink?.classList.add("hidden");
+    if (prevTitle) prevTitle.textContent = "Bem-vindo ao RedeRisco!";
+    if (prevBody) prevBody.textContent = "Conectar para Prevenir. Ajude a mapear áreas de risco e fortalecer nossas comunidades.";
+    if (prevCta) prevCta.textContent = "Mapear!";
+    return;
+  }
+
+  const bannerSrc = cfg.image_base64 || cfg.image_url;
+  const hasBanner = Boolean(bannerSrc);
+  if (prevBanner) {
+    prevBanner.classList.toggle("hidden", !hasBanner);
+    if (hasBanner) prevBanner.src = bannerSrc;
+  }
+  prevLogo?.classList.toggle("hidden", hasBanner);
+  if (prevBadge) {
+    prevBadge.textContent = cfg.badge;
+    prevBadge.classList.toggle("hidden", !cfg.badge);
+  }
+  if (prevTitle) prevTitle.textContent = cfg.title || "Aviso RedeRisco";
+  if (prevBody) prevBody.textContent = cfg.body || "";
+  if (prevLink) prevLink.classList.toggle("hidden", !/^https:\/\//i.test(cfg.cta_url));
+  if (prevCta) prevCta.textContent = cfg.cta_text || "Entendi";
+}
+
+function syncPopupEditorFromConfig() {
+  const pop = appConfigAdmin.welcome_popup || { mode: "default" };
+  const mode = ["default", "custom", "off"].includes(pop.mode) ? pop.mode : "default";
+  const radio = document.querySelector(`input[name="popup-mode"][value="${mode}"]`);
+  if (radio) radio.checked = true;
+  if (document.getElementById("popup-badge")) document.getElementById("popup-badge").value = pop.badge || "";
+  if (document.getElementById("popup-title")) document.getElementById("popup-title").value = pop.title || "";
+  if (document.getElementById("popup-body")) document.getElementById("popup-body").value = pop.body || "";
+  if (document.getElementById("popup-cta-text")) document.getElementById("popup-cta-text").value = pop.cta_text || "Entendi";
+  if (document.getElementById("popup-cta-url")) document.getElementById("popup-cta-url").value = pop.cta_url || "";
+  if (document.getElementById("popup-image-url")) document.getElementById("popup-image-url").value = pop.image_url || "";
+  pendingPopupImageBase64 = "";
+  updatePopupPreviewCard();
+}
+
+function initPopupConfigManager() {
+  document.querySelectorAll('input[name="popup-mode"]').forEach((r) => {
+    r.addEventListener("change", updatePopupPreviewCard);
+  });
+  ["popup-badge", "popup-title", "popup-body", "popup-cta-text", "popup-cta-url", "popup-image-url"].forEach((id) => {
+    document.getElementById(id)?.addEventListener("input", updatePopupPreviewCard);
+  });
+
+  document.getElementById("popup-image-file")?.addEventListener("change", (e) => {
+    const file = e.target.files?.[0];
+    const st = document.getElementById("popup-image-status");
+    pendingPopupImageBase64 = "";
+    if (!file) {
+      if (st) st.textContent = "";
+      updatePopupPreviewCard();
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      if (st) st.textContent = "Imagem excede 2 MB. Escolha uma imagem menor.";
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      pendingPopupImageBase64 = String(reader.result || "");
+      if (st) st.textContent = `Banner "${file.name}" pronto para publicação!`;
+      updatePopupPreviewCard();
+    };
+    reader.readAsDataURL(file);
+  });
+
+  document.getElementById("btn-save-popup-config")?.addEventListener("click", async () => {
+    const popCfg = getPopupConfigFromForm();
+    appConfigAdmin.welcome_popup = popCfg;
+    if (sessionMode === "local" && popCfg.image_base64 && !popCfg.image_url) {
+      appConfigAdmin.welcome_popup.image_url = popCfg.image_base64;
+    }
+    await persistAppConfigAdmin();
+    pendingPopupImageBase64 = "";
+    syncPopupEditorFromConfig();
+  });
+}
+
+// ============================================================================
+// ABA DEDICADA: CONTATO / MENSAGENS DA COMUNIDADE — v7.1.0
+// ============================================================================
+function initContactsManager() {
+  document.getElementById("contact-search-input")?.addEventListener("input", renderContactsTab);
+  document.getElementById("contact-status-filter")?.addEventListener("change", renderContactsTab);
+  document.getElementById("btn-refresh-contacts")?.addEventListener("click", async () => {
+    if (sessionMode === "cloud") {
+      await loadAllData();
+    } else {
+      try {
+        contactsList = JSON.parse(localStorage.getItem(LOCAL_CONTACTS_KEY) || "[]");
+      } catch (_) {}
+    }
+    renderContactsTab();
+    showToast("Lista de mensagens atualizada!");
+  });
+}
+
+function renderContactsTab() {
+  const total = contactsList.length;
+  const novos = contactsList.filter((c) => (c.status || "Novo") === "Novo").length;
+  const lidos = contactsList.filter((c) => c.status === "Lido").length;
+  const resp = contactsList.filter((c) => c.status === "Respondido").length;
+
+  const badge = document.getElementById("nav-contacts-count");
+  if (badge) badge.textContent = String(novos);
+  if (document.getElementById("kpi-cnt-total")) document.getElementById("kpi-cnt-total").textContent = String(total);
+  if (document.getElementById("kpi-cnt-new")) document.getElementById("kpi-cnt-new").textContent = String(novos);
+  if (document.getElementById("kpi-cnt-read")) document.getElementById("kpi-cnt-read").textContent = String(lidos);
+  if (document.getElementById("kpi-cnt-done")) document.getElementById("kpi-cnt-done").textContent = String(resp);
+
+  const q = (document.getElementById("contact-search-input")?.value || "").trim().toLowerCase();
+  const stFilter = document.getElementById("contact-status-filter")?.value || "all";
+
+  const filtered = contactsList.filter((c) => {
+    const st = c.status || "Novo";
+    if (stFilter !== "all" && st !== stFilter) return false;
+    if (q) {
+      const hay = `${c.nome || ""} ${c.telefone || ""} ${c.mensagem || ""}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  const lbl = document.getElementById("contacts-count-label");
+  if (lbl) lbl.textContent = `${filtered.length} de ${total} mensagem(ns)`;
+
+  const tbody = document.getElementById("contacts-tbody");
+  if (!tbody) return;
+
+  if (!filtered.length) {
+    tbody.innerHTML =
+      '<tr><td colspan="7" style="text-align:center;color:#94a3b8;padding:24px;">Nenhuma mensagem recebida ainda. Mensagens enviadas pelo botão de contato na aba Sobre aparecem aqui!</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = filtered
+    .map((c) => {
+      const rawTs = c.timestamp || "";
+      let tsStr = rawTs;
+      if (rawTs) {
+        const d = new Date(rawTs);
+        if (!Number.isNaN(d.getTime())) {
+          tsStr = d.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+        }
+      }
+      const digits = String(c.telefone || "").replace(/\D/g, "");
+      const waPhone = digits.length >= 10 && digits.length <= 11 ? "55" + digits : digits;
+      const waLink = waPhone
+        ? `https://wa.me/${waPhone}?text=${encodeURIComponent(`Olá ${c.nome || ""}! Aqui é a equipe RedeRisco (GEOTEC/UFPE), sobre sua mensagem enviada no aplicativo:`)}`
+        : "";
+      const spamOk = String(c.spam_flag || "LIMPO").toUpperCase() === "LIMPO";
+      const curSt = c.status || "Novo";
+
+      return `
+        <tr>
+          <td style="white-space:nowrap;font-size:0.76rem;color:#94a3b8;">${escapeHtml(tsStr)}</td>
+          <td><strong>${escapeHtml(c.nome || "—")}</strong></td>
+          <td style="white-space:nowrap;">${escapeHtml(c.telefone || "—")}</td>
+          <td style="max-width:340px;white-space:pre-wrap;font-size:0.8rem;">${escapeHtml(c.mensagem || "")}</td>
+          <td><span class="${spamOk ? "spam-badge-ok" : "spam-badge-warn"}">${escapeHtml(c.spam_flag || "LIMPO")}</span></td>
+          <td>
+            <select class="select-ctrl cnt-status-select" data-cnt-id="${escapeHtml(c.id || "")}">
+              ${["Novo", "Lido", "Respondido", "Arquivado"]
+                .map((opt) => `<option value="${opt}" ${opt === curSt ? "selected" : ""}>${opt}</option>`)
+                .join("")}
+            </select>
+          </td>
+          <td style="white-space:nowrap;">
+            ${waLink ? `<a href="${escapeHtml(waLink)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-success" style="text-decoration:none;">WhatsApp ↗</a>` : "—"}
+          </td>
+        </tr>
+      `;
+    })
+    .join("");
+
+  tbody.querySelectorAll(".cnt-status-select").forEach((sel) => {
+    sel.addEventListener("change", async () => {
+      const id = sel.dataset.cntId;
+      const nextStatus = sel.value;
+      if (sessionMode === "cloud") {
+        try {
+          const res = await fetch(cloudConfig.url, {
+            method: "POST",
+            headers: { "Content-Type": "text/plain;charset=utf-8" },
+            body: JSON.stringify({
+              action: "admin_update_contact_status",
+              admin_token: cloudConfig.token,
+              id,
+              status: nextStatus
+            })
+          });
+          const data = await res.json();
+          if (data.status !== "ok") throw new Error(data.message || "Erro ao atualizar status.");
+          if (Array.isArray(data.contatos)) contactsList = data.contatos;
+        } catch (err) {
+          showToast("Erro: " + err.message, 4500);
+          return;
+        }
+      } else {
+        const item = contactsList.find((x) => x.id === id);
+        if (item) item.status = nextStatus;
+        try { localStorage.setItem(LOCAL_CONTACTS_KEY, JSON.stringify(contactsList)); } catch (_) {}
+      }
+      renderContactsTab();
+      showToast(`Status da mensagem alterado para "${nextStatus}".`);
+    });
+  });
 }
 
 

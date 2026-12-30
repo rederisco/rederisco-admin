@@ -148,6 +148,17 @@
           <span>Controles do App</span>
         </button>
 
+        <button type="button" class="side-nav-btn" data-section="view-popup">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="M7 9h10"></path><path d="M7 13h6"></path></svg>
+          <span>Pop-up Inicial</span>
+        </button>
+
+        <button type="button" class="side-nav-btn" data-section="view-contato">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>
+          <span>Contato / Mensagens</span>
+          <span id="nav-contacts-count" class="side-nav-badge">0</span>
+        </button>
+
         <button type="button" class="side-nav-btn" data-section="view-exportacao">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
           <span>Exportação, Boletim &amp; BI</span>
@@ -625,6 +636,172 @@
               <div class="panel-pad">
                 <div id="controls-tabs-list" class="controls-switch-list"></div>
               </div>
+            </div>
+          </section>
+        </div>
+
+        <!-- ==================================================================
+             ZONA 3C: CONFIGURADOR DO POP-UP DE INÍCIO (EVENTOS, PRÊMIOS, ANÚNCIOS)
+             ================================================================== -->
+        <div id="view-popup" class="admin-view hidden">
+          <div class="section-banner">
+            <div>
+              <h2>Pop-up de Início do Aplicativo</h2>
+              <p>Configure comunicados especiais (eventos, prêmios, oficinas ou avisos) ou mantenha a tela de boas-vindas padrão do RedeRisco.</p>
+            </div>
+            <button id="btn-save-popup-config" type="button" class="btn btn-primary">
+              Salvar &amp; Publicar Pop-up
+            </button>
+          </div>
+
+          <div class="atlas-workspace-grid">
+            <section class="panel panel-pad">
+              <h3 class="block-title">1. Modo de Exibição ao Abrir o App</h3>
+              <div class="popup-mode-grid" role="radiogroup" aria-label="Modo do pop-up inicial">
+                <label class="popup-mode-card active" data-popup-mode-card="default">
+                  <input type="radio" name="popup-mode" value="default" checked />
+                  <strong>Boas-Vindas Padrão</strong>
+                  <small>Exibe o pop-up clássico "Bem-vindo ao RedeRisco!"</small>
+                </label>
+                <label class="popup-mode-card" data-popup-mode-card="custom">
+                  <input type="radio" name="popup-mode" value="custom" />
+                  <strong>Anúncio Personalizado</strong>
+                  <small>Eventos, prêmios, oficinas ou comunicados especiais</small>
+                </label>
+                <label class="popup-mode-card" data-popup-mode-card="off">
+                  <input type="radio" name="popup-mode" value="off" />
+                  <strong>Desativado</strong>
+                  <small>Abre o mapa diretamente sem exibir pop-up inicial</small>
+                </label>
+              </div>
+
+              <div id="popup-custom-fields" class="hidden" style="margin-top:14px;">
+                <h3 class="block-title">2. Conteúdo do Anúncio Personalizado</h3>
+                <div class="field-group">
+                  <label for="popup-badge">Selo / Etiqueta (opcional)</label>
+                  <input id="popup-badge" type="text" placeholder="Ex.: Prêmio • Evento • Oficina Comunitária" maxlength="60" />
+                </div>
+                <div class="field-group">
+                  <label for="popup-title">Título do Pop-up *</label>
+                  <input id="popup-title" type="text" placeholder="Ex.: RedeRisco vence Prêmio de Inovação Social!" maxlength="120" />
+                </div>
+                <div class="field-group">
+                  <label for="popup-body">Mensagem / Descrição *</label>
+                  <textarea id="popup-body" rows="4" class="admin-textarea" placeholder="Escreva o anúncio, data/local do evento ou mensagem para os moradores..." maxlength="900"></textarea>
+                </div>
+                <div class="form-grid-2">
+                  <div class="field-group">
+                    <label for="popup-cta-text">Texto do Botão Principal</label>
+                    <input id="popup-cta-text" type="text" value="Entendi" placeholder="Ex.: Entendi / Mapear!" maxlength="40" />
+                  </div>
+                  <div class="field-group">
+                    <label for="popup-cta-url">Link Externo Opcional (HTTPS)</label>
+                    <input id="popup-cta-url" type="url" placeholder="https://instagram.com/enplageo" maxlength="500" />
+                  </div>
+                </div>
+                <div class="field-group">
+                  <label for="popup-image-file">Banner / Imagem Opcional (upload JPEG/PNG até 2 MB)</label>
+                  <input id="popup-image-file" type="file" accept="image/jpeg,image/png,image/webp" />
+                  <small id="popup-image-status" class="panel-hint" style="display:block;margin-top:4px;"></small>
+                </div>
+                <div class="field-group">
+                  <label for="popup-image-url">OU URL HTTPS de imagem</label>
+                  <input id="popup-image-url" type="url" placeholder="https://..." maxlength="600" />
+                </div>
+              </div>
+            </section>
+
+            <!-- Pré-visualização ao vivo do Pop-up -->
+            <section class="panel panel-pad">
+              <h3 class="block-title">Pré-visualização no Celular</h3>
+              <div class="popup-preview-stage">
+                <div id="popup-preview-card" class="popup-preview-card">
+                  <img id="prev-popup-logo" src="./logo-rederisco.png" alt="RedeRisco" class="prev-popup-logo" />
+                  <img id="prev-popup-banner" src="" alt="Banner" class="prev-popup-banner hidden" />
+                  <span id="prev-popup-badge" class="prev-popup-badge hidden"></span>
+                  <h4 id="prev-popup-title">Bem-vindo ao RedeRisco!</h4>
+                  <p id="prev-popup-body">Conectar para Prevenir. Ajude a mapear áreas de risco e fortalecer nossas comunidades.</p>
+                  <span id="prev-popup-link" class="prev-popup-link hidden">Saiba mais ↗</span>
+                  <span id="prev-popup-cta" class="prev-popup-cta">Mapear!</span>
+                </div>
+                <div id="popup-preview-off-note" class="panel-hint hidden" style="text-align:center;padding:30px 10px;">
+                  Pop-up desativado — o usuário entra direto no mapa ao abrir o aplicativo.
+                </div>
+              </div>
+            </section>
+          </div>
+        </div>
+
+        <!-- ==================================================================
+             ZONA 3D: CONTATO / MENSAGENS RECEBIDAS (COM FILTRO ANTI-SPAM)
+             ================================================================== -->
+        <div id="view-contato" class="admin-view hidden">
+          <div class="section-banner">
+            <div>
+              <h2>Contato &amp; Sugestões da Comunidade</h2>
+              <p>Mensagens enviadas pelo formulário da aba Sobre (protegido contra spam). Responda em 1 clique via WhatsApp ou acompanhe o status.</p>
+            </div>
+            <button id="btn-refresh-contacts" type="button" class="btn btn-outline">
+              Atualizar Mensagens
+            </button>
+          </div>
+
+          <section class="kpi-grid">
+            <article class="kpi-card">
+              <span class="kpi-label">Total Recebidas</span>
+              <strong id="kpi-cnt-total" class="kpi-val">0</strong>
+              <span class="kpi-sub">aprovadas pelo anti-spam</span>
+            </article>
+            <article class="kpi-card">
+              <span class="kpi-label">Novas (Não Lidas)</span>
+              <strong id="kpi-cnt-new" class="kpi-val kpi-amber">0</strong>
+              <span class="kpi-sub">aguardando retorno</span>
+            </article>
+            <article class="kpi-card">
+              <span class="kpi-label">Lidas / Em Análise</span>
+              <strong id="kpi-cnt-read" class="kpi-val kpi-blue">0</strong>
+              <span class="kpi-sub">em acompanhamento</span>
+            </article>
+            <article class="kpi-card">
+              <span class="kpi-label">Respondidas</span>
+              <strong id="kpi-cnt-done" class="kpi-val kpi-green">0</strong>
+              <span class="kpi-sub">atendidas pela equipe</span>
+            </article>
+          </section>
+
+          <section class="panel table-panel">
+            <div class="panel-header table-header">
+              <div>
+                <h2>Caixa de Mensagens (aba <code>Contatos</code>)</h2>
+                <span id="contacts-count-label" class="panel-hint">0 mensagens</span>
+              </div>
+              <div class="table-filters">
+                <input id="contact-search-input" type="search" class="search-ctrl" placeholder="Buscar por nome, telefone ou mensagem..." />
+                <select id="contact-status-filter" class="select-ctrl" aria-label="Filtrar status do contato">
+                  <option value="all">Todos os status</option>
+                  <option value="Novo">Novo</option>
+                  <option value="Lido">Lido</option>
+                  <option value="Respondido">Respondido</option>
+                  <option value="Arquivado">Arquivado</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="table-scroll">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Data / Hora</th>
+                    <th>Nome Completo</th>
+                    <th>Telefone / WhatsApp</th>
+                    <th>Pergunta / Sugestão</th>
+                    <th>Anti-Spam</th>
+                    <th>Status</th>
+                    <th>Ações</th>
+                  </tr>
+                </thead>
+                <tbody id="contacts-tbody"></tbody>
+              </table>
             </div>
           </section>
         </div>
